@@ -231,10 +231,26 @@ workflows:
           pod install --deployment --verbose 2>&1 | tee ../build/codemagic-logs/pod-install-testflight.log
       - name: Apply App Store provisioning profiles
         script: xcode-project use-profiles --project ios/Runner.xcodeproj
+      - name: Verify generated App Store export options
+        script: |
+          set -euo pipefail
+          export_options="$HOME/export_options.plist"
+          test -s "$export_options"
+          plutil -lint "$export_options"
+          export_method=$(/usr/libexec/PlistBuddy -c 'Print :method' "$export_options")
+          case "$export_method" in
+            app-store|app-store-connect) ;;
+            *) echo "Expected an App Store export method, got: $export_method" >&2; exit 1 ;;
+          esac
+          profile_mapping=$(/usr/libexec/PlistBuddy -c 'Print :provisioningProfiles:com.wisam.salatTime' "$export_options")
+          test -n "$profile_mapping"
+          printf 'Export method: %s\nProvisioning profile mapping for com.wisam.salatTime: present\n' "$export_method"
       - name: Build signed iOS IPA artifact
         script: |
           set -o pipefail
-          flutter build ipa --release -v 2>&1 | tee build/codemagic-logs/flutter-build-ipa-testflight.log
+          flutter build ipa --release -v \
+            --export-options-plist="$HOME/export_options.plist" \
+            2>&1 | tee build/codemagic-logs/flutter-build-ipa-testflight.log
       - name: Verify privacy manifest in signed Runner.app
         script: |
           set -euo pipefail
