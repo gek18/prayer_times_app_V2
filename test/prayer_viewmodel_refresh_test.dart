@@ -99,7 +99,15 @@ void main() {
   testWidgets('midnight recalculates visible times and refreshes notifications',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
-    var now = DateTime(2026, 6, 1, 23, 59);
+    final siteZone = tz.getLocation('Europe/Istanbul');
+    var now = tz.TZDateTime(siteZone, 2026, 6, 1, 23, 59);
+    final midnight = tz.TZDateTime(siteZone, 2026, 6, 2);
+    final coordinates =
+        PrayerCoordinates(41.0082, 28.9784, countryCode: 'TR');
+    expect(midnight.difference(now), const Duration(minutes: 1));
+    expect(tz.TZDateTime.from(now, siteZone).day, 1);
+    expect(tz.TZDateTime.from(midnight, siteZone).day, 2);
+
     final location = FakeLocationRepository();
     final notifications = FakePrayerNotifications();
     final viewModel = PrayerViewModel(
@@ -113,27 +121,76 @@ void main() {
     }
     expect(
         viewModel.prayerTimes?.fajr,
-        prayerTimesForDate(
-                PrayerCoordinates(41.0082, 28.9784, countryCode: 'TR'), now)
+        prayerTimesForDate(coordinates, DateTime.utc(2026, 6, 1),
+                zoneId: siteZone.name)
             .fajr);
     final tomorrowFajr = prayerTimesForDate(
-      PrayerCoordinates(41.0082, 28.9784, countryCode: 'TR'),
-      DateTime(2026, 6, 2),
+      coordinates,
+      DateTime.utc(2026, 6, 2),
+      zoneId: siteZone.name,
     ).fajr;
     expect(viewModel.timeUntilNextPrayer, tomorrowFajr.difference(now));
     final before = notifications.scheduledCoordinates.length;
 
-    now = DateTime(2026, 6, 2);
+    now = midnight;
     await tester.pump(const Duration(seconds: 1));
-    await tester.pump();
+    for (var i = 0;
+        i < 20 && viewModel.prayerTimes?.date != DateTime.utc(2026, 6, 2);
+        i++) {
+      await tester.pump();
+    }
 
     expect(
         viewModel.prayerTimes?.fajr,
-        prayerTimesForDate(
-                PrayerCoordinates(41.0082, 28.9784, countryCode: 'TR'), now)
+        prayerTimesForDate(coordinates, DateTime.utc(2026, 6, 2),
+                zoneId: siteZone.name)
             .fajr);
     expect(notifications.scheduledCoordinates.length, greaterThan(before));
     viewModel.dispose();
+  });
+
+  testWidgets('location date is independent of the device timezone',
+      (tester) async {
+    final originalLocalZone = tz.local;
+    final instant = DateTime.utc(2026, 6, 1, 20, 59);
+    final coordinates =
+        PrayerCoordinates(41.0082, 28.9784, countryCode: 'TR');
+    final expectedNextFajr = prayerTimesForDate(
+      coordinates,
+      DateTime.utc(2026, 6, 2),
+      zoneId: 'Europe/Istanbul',
+    ).fajr;
+    final snapshots = <({DateTime? date, Duration untilNextPrayer})>[];
+
+    try {
+      for (final deviceZone in ['America/Detroit', 'Australia/Sydney']) {
+        tz.setLocalLocation(tz.getLocation(deviceZone));
+        SharedPreferences.setMockInitialValues({});
+        final viewModel = PrayerViewModel(
+          FakeLocationRepository(),
+          FakePrayerNotifications(),
+          now: () => instant,
+        );
+        for (var i = 0; i < 20 && viewModel.prayerTimes == null; i++) {
+          await tester.pump();
+        }
+        snapshots.add((
+          date: viewModel.prayerTimes?.date,
+          untilNextPrayer: viewModel.timeUntilNextPrayer,
+        ));
+        await tester.pump(const Duration(milliseconds: 1));
+        viewModel.dispose();
+      }
+
+      expect(snapshots, hasLength(2));
+      expect(snapshots.map((snapshot) => snapshot.date),
+          everyElement(DateTime.utc(2026, 6, 1)));
+      expect(snapshots[0].untilNextPrayer, snapshots[1].untilNextPrayer);
+      expect(snapshots[0].untilNextPrayer,
+          expectedNextFajr.difference(instant));
+    } finally {
+      tz.setLocalLocation(originalLocalZone);
+    }
   });
 
   testWidgets('settings refresh uses saved method before notification sync',
