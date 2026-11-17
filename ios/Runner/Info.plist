@@ -60,12 +60,6 @@
     <key>UIApplicationSupportsIndirectInputEvents</key>
     <true/>
 
-    <!-- الخلفية (بدون audio حتى لا يتم الرفض) -->
-    <key>UIBackgroundModes</key>
-    <array>
-        <string>fetch</string>
-    </array>
-
     <!-- AdMob -->
     <key>GADApplicationIdentifier</key>
     <string>ca-app-pub-3322345933938430~8263412059</string>

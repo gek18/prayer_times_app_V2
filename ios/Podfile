@@ -1,4 +1,5 @@
 platform :ios, '14.0'
+require 'pathname'
 
 # إعدادات لتقليل وقت البناء
 ENV['COCOAPODS_DISABLE_STATS'] = 'true'
@@ -55,6 +56,37 @@ target 'Runner' do
         
         
       end
+    end
+
+    # geocoding_ios 3.1.0 creates this resource bundle, but its podspec's
+    # resource glob omits the extra "geocoding_ios" directory containing the
+    # manifest. Add the existing manifest to that bundle target without
+    # modifying the Pub cache or changing the resolved package version.
+    geocoding_privacy_manifest = File.expand_path(
+      File.join(
+        __dir__,
+        '.symlinks', 'plugins', 'geocoding_ios', 'ios', 'geocoding_ios',
+        'Sources', 'geocoding_ios', 'PrivacyInfo.xcprivacy'
+      )
+    )
+    raise "Missing geocoding_ios PrivacyInfo.xcprivacy: #{geocoding_privacy_manifest}" unless File.file?(geocoding_privacy_manifest)
+
+    geocoding_privacy_target = installer.pods_project.targets.find do |target|
+      target.product_type == 'com.apple.product-type.bundle' &&
+        target.product_reference&.path == 'geocoding_ios_privacy.bundle'
+    end
+    raise 'CocoaPods did not create geocoding_ios_privacy.bundle target' unless geocoding_privacy_target
+
+    privacy_resources = geocoding_privacy_target.resources_build_phase
+    privacy_already_added = privacy_resources.files.any? do |build_file|
+      file_ref = build_file.file_ref
+      file_ref && File.basename(file_ref.path.to_s) == 'PrivacyInfo.xcprivacy'
+    end
+    unless privacy_already_added
+      project_dir = Pathname.new(installer.pods_project.path.to_s).expand_path.dirname
+      relative_manifest = Pathname.new(geocoding_privacy_manifest).relative_path_from(project_dir)
+      manifest_ref = installer.pods_project.main_group.new_file(relative_manifest.to_s)
+      privacy_resources.add_file_reference(manifest_ref)
     end
   end
 end

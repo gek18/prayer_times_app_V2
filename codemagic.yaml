@@ -59,13 +59,16 @@ workflows:
         script: |
           set -euo pipefail
           mkdir -p build/codemagic-logs
-          cd ios
-          if [ -f Podfile.lock ]; then
-            pod install --deployment --verbose 2>&1 | tee ../build/codemagic-logs/pod-install.log
-          else
-            echo 'No Podfile.lock is committed yet; resolving once and retaining the generated lockfile as an artifact.' | tee ../build/codemagic-logs/pod-install.log
-            pod install --verbose 2>&1 | tee -a ../build/codemagic-logs/pod-install.log
-          fi
+          test -s ios/Podfile.lock
+          cp ios/Podfile.lock build/codemagic-logs/Podfile.lock.before
+          echo 'Running the temporary privacy validation with the existing lockfile as input; only the Podfile checksum may change.' | tee build/codemagic-logs/pod-install.log
+          (cd ios && pod install --verbose 2>&1 | tee -a ../build/codemagic-logs/pod-install.log)
+          ruby -ryaml -e '
+            before = YAML.load_file(ARGV[0])
+            after = YAML.load_file(ARGV[1])
+            abort "Resolved CocoaPods versions changed; compare #{ARGV[0]} and #{ARGV[1]}" unless before.fetch("PODS") == after.fetch("PODS")
+            puts "Locked PODS section is unchanged; updated lockfile retained at #{ARGV[1]}"
+          ' build/codemagic-logs/Podfile.lock.before ios/Podfile.lock 2>&1 | tee -a build/codemagic-logs/pod-install.log
       - name: Verify native plugin registration and CocoaPods resolution
         script: |
           set -euo pipefail
@@ -112,6 +115,9 @@ workflows:
           report=build/codemagic-logs/runner-app-inspection.txt
           test -d "$app"
           plutil -lint ios/Runner.xcodeproj/project.pbxproj ios/Runner/Info.plist "$app/Info.plist" | tee "$report"
+          privacy_manifest="$app/geocoding_ios_privacy.bundle/PrivacyInfo.xcprivacy"
+          test -s "$privacy_manifest"
+          plutil -lint "$privacy_manifest" | tee -a "$report"
           bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
           short_version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")
           build_version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")
@@ -161,5 +167,82 @@ workflows:
       - build/ios/iphoneos/**/*.app
       - build/codemagic-logs/*.log
       - build/codemagic-logs/*.txt
+      - build/codemagic-logs/Podfile.lock.before
       - /tmp/xcodebuild_logs/*.log
       - ios/Podfile.lock
+
+  ios_testflight_signed:
+    name: iOS signed TestFlight candidate (manual, no upload)
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+    # Create this App Store Connect integration in Codemagic, then replace this placeholder with its exact name.
+    integrations:
+      app_store_connect: REPLACE_WITH_CODEMAGIC_INTEGRATION_NAME
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.wisam.salatTime
+      flutter: 3.38.6
+      xcode: 26.4
+      cocoapods: 1.16.2
+    # No triggering events: Codemagic allows this workflow to be started manually only.
+    scripts:
+      - name: Verify pinned tools and app version
+        script: |
+          set -euo pipefail
+          flutter --version
+          dart --version
+          xcodebuild -version
+          pod --version
+          test "$(flutter --version --machine | python3 -c 'import json,sys; print(json.load(sys.stdin)["frameworkVersion"])')" = "3.38.6"
+          dart --version 2>&1 | grep -Fq '3.10.7'
+          xcodebuild -version | grep -Fq 'Xcode 26.4'
+          test "$(pod --version)" = "1.16.2"
+          test "$(sed -n 's/^version:[[:space:]]*//p' pubspec.yaml | head -n 1)" = "3.2.0+2"
+      - name: Get locked Flutter packages
+        script: |
+          set -euo pipefail
+          lock_before=$(shasum -a 256 pubspec.lock | awk '{ print $1 }')
+          flutter pub get --enforce-lockfile
+          lock_after=$(shasum -a 256 pubspec.lock | awk '{ print $1 }')
+          test "$lock_before" = "$lock_after"
+      - name: Run Flutter tests
+        script: flutter test --no-pub
+      - name: Run Flutter analyzer and retain diagnostics
+        script: |
+          set -o pipefail
+          mkdir -p build/codemagic-logs
+          set +e
+          flutter analyze --no-pub 2>&1 | tee build/codemagic-logs/flutter-analyze-testflight.log
+          analyze_status=${PIPESTATUS[0]}
+          set -e
+          if grep -Eq '^[[:space:]]*(warning|error)[[:space:]]+(-|•)[[:space:]]' build/codemagic-logs/flutter-analyze-testflight.log; then
+            exit 1
+          fi
+          if [ "$analyze_status" -ne 0 ] && ! grep -Eq '^[[:space:]]*info[[:space:]]+(-|•)[[:space:]]' build/codemagic-logs/flutter-analyze-testflight.log; then
+            exit "$analyze_status"
+          fi
+      - name: Install locked iOS CocoaPods
+        script: |
+          set -euo pipefail
+          mkdir -p build/codemagic-logs
+          cd ios
+          pod install --deployment --verbose 2>&1 | tee ../build/codemagic-logs/pod-install-testflight.log
+      - name: Apply App Store provisioning profiles
+        script: xcode-project use-profiles --project ios/Runner.xcodeproj
+      - name: Build signed iOS IPA artifact
+        script: |
+          set -o pipefail
+          flutter build ipa --release -v 2>&1 | tee build/codemagic-logs/flutter-build-ipa-testflight.log
+      - name: Verify privacy manifest in signed Runner.app
+        script: |
+          set -euo pipefail
+          app=$(find build/ios/archive -type d -name Runner.app -print -quit)
+          test -n "$app"
+          privacy_manifest="$app/geocoding_ios_privacy.bundle/PrivacyInfo.xcprivacy"
+          test -s "$privacy_manifest"
+          plutil -lint "$privacy_manifest"
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - build/codemagic-logs/*.log
+      - /tmp/xcodebuild_logs/*.log
