@@ -72,7 +72,8 @@ target 'Runner' do
     raise "Missing geocoding_ios PrivacyInfo.xcprivacy: #{geocoding_privacy_manifest}" unless File.file?(geocoding_privacy_manifest)
 
     geocoding_privacy_target = installer.pods_project.targets.find do |target|
-      target.product_type == 'com.apple.product-type.bundle' &&
+      target.is_a?(Xcodeproj::Project::Object::PBXNativeTarget) &&
+        target.product_type == 'com.apple.product-type.bundle' &&
         target.product_reference&.path == 'geocoding_ios_privacy.bundle'
     end
     raise 'CocoaPods did not create geocoding_ios_privacy.bundle target' unless geocoding_privacy_target
