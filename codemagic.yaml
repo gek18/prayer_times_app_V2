@@ -59,16 +59,8 @@ workflows:
         script: |
           set -euo pipefail
           mkdir -p build/codemagic-logs
-          test -s ios/Podfile.lock
-          cp ios/Podfile.lock build/codemagic-logs/Podfile.lock.before
-          echo 'Running the temporary privacy validation with the existing lockfile as input; only the Podfile checksum may change.' | tee build/codemagic-logs/pod-install.log
-          (cd ios && pod install --verbose 2>&1 | tee -a ../build/codemagic-logs/pod-install.log)
-          ruby -ryaml -e '
-            before = YAML.load_file(ARGV[0])
-            after = YAML.load_file(ARGV[1])
-            abort "Resolved CocoaPods versions changed; compare #{ARGV[0]} and #{ARGV[1]}" unless before.fetch("PODS") == after.fetch("PODS")
-            puts "Locked PODS section is unchanged; updated lockfile retained at #{ARGV[1]}"
-          ' build/codemagic-logs/Podfile.lock.before ios/Podfile.lock 2>&1 | tee -a build/codemagic-logs/pod-install.log
+          cd ios
+          pod install --deployment --verbose 2>&1 | tee ../build/codemagic-logs/pod-install.log
       - name: Verify native plugin registration and CocoaPods resolution
         script: |
           set -euo pipefail
@@ -167,7 +159,6 @@ workflows:
       - build/ios/iphoneos/**/*.app
       - build/codemagic-logs/*.log
       - build/codemagic-logs/*.txt
-      - build/codemagic-logs/Podfile.lock.before
       - /tmp/xcodebuild_logs/*.log
       - ios/Podfile.lock
 
