@@ -166,9 +166,9 @@ workflows:
     name: iOS signed TestFlight candidate (manual, no upload)
     max_build_duration: 120
     instance_type: mac_mini_m2
-    # Create this App Store Connect integration in Codemagic, then replace this placeholder with its exact name.
+    # App Store Connect integration configured in Codemagic.
     integrations:
-      app_store_connect: REPLACE_WITH_CODEMAGIC_INTEGRATION_NAME
+      app_store_connect: codemagic-prayer-ios
     environment:
       ios_signing:
         distribution_type: app_store
