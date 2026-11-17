@@ -1,30 +1,38 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:prayer_times_app/data/services/notification_service.dart';
+import 'package:prayer_times_app/presentation/settings/app_settings_page.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-import 'package:prayer_times_app/main.dart';
+class _EnabledNotifications extends NotificationService {
+  @override
+  Future<bool> areNotificationsEnabled() async => true;
+
+  @override
+  Future<bool> canScheduleExactAlarms() async => true;
+}
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const PrayerApp());
-
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
-
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
+  testWidgets('settings exposes optional calculation controls', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          notificationServiceProvider
+              .overrideWithValue(_EnabledNotifications()),
+        ],
+        child: const MaterialApp(home: AppSettingsPage()),
+      ),
+    );
     await tester.pump();
-
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    expect(find.text('إعدادات الصلاة والأذان'), findsOneWidget);
+    expect(find.text('اختيار المؤذن'), findsOneWidget);
+    await tester.tap(find.text('إعدادات الحساب المتقدمة'));
+    await tester.pumpAndSettle();
+    expect(find.text('طريقة الحساب'), findsOneWidget);
+    expect(find.text('حساب العصر'), findsOneWidget);
+    expect(find.text('قاعدة خطوط العرض المرتفعة'), findsOneWidget);
+    expect(find.text('التراخيص ومصدر المناطق الزمنية'), findsOneWidget);
   });
 }

@@ -1,0 +1,165 @@
+# yaml-language-server: $schema=https://codemagic.io/codemagic-schema.json
+workflows:
+  ios_debug_unsigned:
+    name: iOS Debug unsigned (Flutter 3.38.6 / Xcode 26.4)
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+    environment:
+      flutter: 3.38.6
+      xcode: 26.4
+      cocoapods: 1.16.2
+    scripts:
+      - name: Verify pinned build tools
+        script: |
+          set -euo pipefail
+          mkdir -p build/codemagic-logs
+          {
+            echo 'Expected Flutter 3.38.6, Dart 3.10.7, Xcode 26.4.x, CocoaPods 1.16.2'
+            flutter --version
+            dart --version
+            xcodebuild -version
+            pod --version
+          } 2>&1 | tee build/codemagic-logs/toolchain.log
+          flutter_version=$(flutter --version --machine | python3 -c 'import json,sys; print(json.load(sys.stdin)["frameworkVersion"])')
+          dart_output=$(dart --version 2>&1)
+          xcode_version=$(xcodebuild -version | awk 'NR == 1 { print $2 }')
+          pod_version=$(pod --version)
+          test "$flutter_version" = "3.38.6"
+          printf '%s\n' "$dart_output" | grep -Fq '3.10.7'
+          case "$xcode_version" in 26.4*) ;; *) echo "Expected Xcode 26.4.x, got $xcode_version" >&2; exit 1 ;; esac
+          test "$pod_version" = "1.16.2"
+      - name: Get locked Flutter packages
+        script: |
+          set -euo pipefail
+          mkdir -p build/codemagic-logs
+          lock_before=$(shasum -a 256 pubspec.lock | awk '{ print $1 }')
+          flutter pub get --enforce-lockfile 2>&1 | tee build/codemagic-logs/flutter-pub-get.log
+          lock_after=$(shasum -a 256 pubspec.lock | awk '{ print $1 }')
+          if [ "$lock_before" != "$lock_after" ]; then
+            echo 'pubspec.lock changed during dependency resolution; stopping.' >&2
+            git diff -- pubspec.yaml pubspec.lock >&2 || true
+            exit 1
+          fi
+      - name: Run Flutter tests
+        script: |
+          set -euo pipefail
+          flutter test --no-pub 2>&1 | tee build/codemagic-logs/flutter-test.log
+      - name: Run Flutter analyzer and preserve diagnostics
+        script: |
+          set -o pipefail
+          mkdir -p build/codemagic-logs
+          set +e
+          flutter analyze --no-pub 2>&1 | tee build/codemagic-logs/flutter-analyze.log
+          analyze_status=$?
+          set -e
+          echo "flutter analyze exit code: $analyze_status (full INFO/WARNING/ERROR output is retained above and as an artifact)"
+          exit "$analyze_status"
+        ignore_failure: true
+      - name: Install iOS CocoaPods
+        script: |
+          set -euo pipefail
+          mkdir -p build/codemagic-logs
+          cd ios
+          if [ -f Podfile.lock ]; then
+            pod install --deployment --verbose 2>&1 | tee ../build/codemagic-logs/pod-install.log
+          else
+            echo 'No Podfile.lock is committed yet; resolving once and retaining the generated lockfile as an artifact.' | tee ../build/codemagic-logs/pod-install.log
+            pod install --verbose 2>&1 | tee -a ../build/codemagic-logs/pod-install.log
+          fi
+      - name: Verify native plugin registration and CocoaPods resolution
+        script: |
+          set -euo pipefail
+          registrant=ios/Runner/GeneratedPluginRegistrant.m
+          lockfile=ios/Podfile.lock
+          test -s "$registrant"
+          test -s "$lockfile"
+          while read -r pod plugin_class; do
+            test -n "$pod" || continue
+            if ! grep -Fq "$plugin_class" "$registrant"; then
+              echo "Missing generated iOS registration for $pod ($plugin_class)" >&2
+              exit 1
+            fi
+            if ! grep -Fq "$pod (" "$lockfile"; then
+              echo "Missing CocoaPods resolution for $pod" >&2
+              exit 1
+            fi
+            echo "Registered and resolved: $pod ($plugin_class)"
+          done <<'PLUGIN_MAP'
+          flutter_compass_v2 FlutterCompassPlugin
+          flutter_local_notifications FlutterLocalNotificationsPlugin
+          flutter_native_splash FlutterNativeSplashPlugin
+          flutter_qiblah FlutterQiblahPlugin
+          flutter_timezone FlutterTimezonePlugin
+          geocoding_ios GeocodingPlugin
+          geolocator_apple GeolocatorPlugin
+          google_mobile_ads FLTGoogleMobileAdsPlugin
+          integration_test IntegrationTestPlugin
+          path_provider_foundation PathProviderPlugin
+          permission_handler_apple PermissionHandlerPlugin
+          shared_preferences_foundation SharedPreferencesPlugin
+          webview_flutter_wkwebview WebViewFlutterPlugin
+          workmanager_apple WorkmanagerPlugin
+          PLUGIN_MAP
+      - name: Build unsigned iOS Debug with Xcode
+        script: |
+          set -o pipefail
+          mkdir -p build/codemagic-logs
+          flutter build ios --debug --no-codesign -v 2>&1 | tee build/codemagic-logs/flutter-build-ios.log
+      - name: Inspect Runner.app plugins and bundled resources
+        script: |
+          set -euo pipefail
+          app=build/ios/iphoneos/Runner.app
+          report=build/codemagic-logs/runner-app-inspection.txt
+          test -d "$app"
+          plutil -lint ios/Runner.xcodeproj/project.pbxproj ios/Runner/Info.plist "$app/Info.plist" | tee "$report"
+          bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
+          short_version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")
+          build_version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")
+          test "$bundle_id" = "com.wisam.salatTime"
+          test "$short_version" = "3.2.0"
+          test "$build_version" = "2"
+          location_text=$(/usr/libexec/PlistBuddy -c 'Print :NSLocationWhenInUseUsageDescription' "$app/Info.plist")
+          test -n "$location_text"
+          if /usr/libexec/PlistBuddy -c 'Print :NSLocationAlwaysUsageDescription' "$app/Info.plist" >/dev/null 2>&1; then exit 1; fi
+          if /usr/libexec/PlistBuddy -c 'Print :NSLocationAlwaysAndWhenInUseUsageDescription' "$app/Info.plist" >/dev/null 2>&1; then exit 1; fi
+          printf 'Bundle ID: %s\nVersion: %s+%s\nLocation usage text: present\n' "$bundle_id" "$short_version" "$build_version" | tee -a "$report"
+          source_count=$(find ios/Runner/Resources -maxdepth 1 -type f -name '*.caf' | wc -l | tr -d ' ')
+          app_count=$(find "$app" -type f -name '*.caf' | wc -l | tr -d ' ')
+          test "$source_count" = "6"
+          test "$app_count" = "6"
+          if find ios/Runner/Resources "$app" -type f -iname '*.mp3' -print -quit | grep -q .; then
+            echo 'Unexpected MP3 resource found in iOS resources or Runner.app.' >&2
+            exit 1
+          fi
+          for name in abdulbasit.caf mekkah.caf mishary.caf naseer.caf notification.caf yasir.caf; do
+            source="ios/Runner/Resources/$name"
+            bundled=$(find "$app" -type f -name "$name" -print -quit)
+            test -f "$source"
+            test -n "$bundled"
+            test -f "$bundled"
+            source_hash=$(shasum -a 256 "$source" | awk '{ print $1 }')
+            bundled_hash=$(shasum -a 256 "$bundled" | awk '{ print $1 }')
+            test "$source_hash" = "$bundled_hash"
+            audio_info=$(afinfo -r "$source" 2>&1)
+            duration=$(printf '%s\n' "$audio_info" | awk '/estimated duration:/ { print $3; exit }')
+            test -n "$duration"
+            awk -v d="$duration" 'BEGIN { exit !(d <= 29.0) }'
+            printf '%s duration=%s bytes=%s sha256=%s\n' "$name" "$duration" "$(stat -f %z "$bundled")" "$bundled_hash" | tee -a "$report"
+          done
+          for font in Tajawal-Bold.ttf Tajawal-Light.ttf Tajawal-Medium.ttf Tajawal-Regular.ttf RobotoMono-Bold.ttf; do
+            if ! find "$app" -type f -name "$font" -print -quit | grep -q .; then
+              echo "Missing bundled font: $font" >&2
+              exit 1
+            fi
+            echo "Bundled font: $font" | tee -a "$report"
+          done
+          echo 'Runner.app size:' | tee -a "$report"
+          du -sh "$app" | tee -a "$report"
+          echo 'Largest files (KiB):' | tee -a "$report"
+          du -ak "$app" | sort -nr | sed -n '1,20p' | tee -a "$report"
+    artifacts:
+      - build/ios/iphoneos/**/*.app
+      - build/codemagic-logs/*.log
+      - build/codemagic-logs/*.txt
+      - /tmp/xcodebuild_logs/*.log
+      - ios/Podfile.lock

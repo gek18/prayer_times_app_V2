@@ -1,4 +1,5 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!--  صلاحيات الإشعارات -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
@@ -12,6 +13,11 @@
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
+    <!-- This periodic refresh never starts foreground or expedited work. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"
+        tools:node="remove" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SHORT_SERVICE"
+        tools:node="remove" />
     <uses-feature android:name="android.hardware.sensor.compass" android:required="false" />
 
     <uses-permission android:name="android.permission.INTERNET"/>
@@ -24,7 +30,7 @@
         android:icon="@mipmap/ic_launcher">
         <meta-data
                 android:name="com.google.android.gms.ads.APPLICATION_ID"
-                android:value="ca-app-pub-3322345933938430~1890982961"/>
+                android:value="ca-app-pub-7377275238992640~4495870432"/>
 
 
         <activity

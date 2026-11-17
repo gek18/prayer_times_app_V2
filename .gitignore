@@ -43,3 +43,22 @@ app.*.map.json
 /android/app/debug
 /android/app/profile
 /android/app/release
+
+# Windows IDE state is local workspace metadata.
+.vs/
+
+# Local signing identities and secret files must stay out of Git.
+*.p12
+*.pfx
+*.mobileprovision
+*.provisionprofile
+*.jks
+*.keystore
+*.pem
+*.key
+*.p8
+AuthKey_*.p8
+key.properties
+.env
+.env.*
+!.env.example

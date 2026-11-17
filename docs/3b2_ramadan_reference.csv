@@ -1,0 +1,6 @@
+"gregorian","hijri","fajr","maghrib","isha","source","status"
+"28-02-2025","29-08-1446","05:26","18:25","19:55","https://api.aladhan.com/v1/timings/28-02-2025?latitude=21.4225&longitude=39.8262&method=4&school=0&latitudeAdjustmentMethod=1","ok"
+"01-03-2025","01-09-1446","05:25","18:25","20:25","https://api.aladhan.com/v1/timings/01-03-2025?latitude=21.4225&longitude=39.8262&method=4&school=0&latitudeAdjustmentMethod=1","ok"
+"10-03-2025","10-09-1446","05:18","18:28","20:28","https://api.aladhan.com/v1/timings/10-03-2025?latitude=21.4225&longitude=39.8262&method=4&school=0&latitudeAdjustmentMethod=1","ok"
+"20-03-2025","20-09-1446","05:09","18:32","20:32","https://api.aladhan.com/v1/timings/20-03-2025?latitude=21.4225&longitude=39.8262&method=4&school=0&latitudeAdjustmentMethod=1","ok"
+"30-03-2025","01-10-1446","04:59","18:35","20:35","https://api.aladhan.com/v1/timings/30-03-2025?latitude=21.4225&longitude=39.8262&method=4&school=0&latitudeAdjustmentMethod=1","ok"

@@ -1,3 +1,5 @@
+import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:developer' as developer;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -5,42 +7,33 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:hijri/hijri_calendar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
-import 'package:flutter_timezone/flutter_timezone.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 
+import 'package:prayer_times_app/data/services/local_timezone.dart';
+import 'package:prayer_times_app/data/services/prayer_background_work.dart';
+import 'package:prayer_times_app/data/services/timezone_boundary_license.dart';
 import 'package:prayer_times_app/presentation/home_page.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  GoogleFonts.config.allowRuntimeFetching = false;
+  registerTimezoneBoundaryLicense();
 
   HijriCalendar.setLocal('ar');
 
   try {
-    await MobileAds.instance.initialize();
-    developer.log('✅ MobileAds initialized');
-  } catch (e) {
-    developer.log('⚠️ MobileAds init error: $e');
-  }
-
-  try {
-    tzdata.initializeTimeZones();
-
-    final currentTimeZone = await FlutterTimezone.getLocalTimezone();
-
-    tz.setLocalLocation(tz.getLocation(currentTimeZone.toString()));
+    await LocalTimezone.refresh();
 
     developer.log('✅ Timezone set to: ${tz.local.name}');
   } catch (e) {
     developer.log('⚠️ Timezone error: $e');
 
     try {
-      tzdata.initializeTimeZones();
-      tz.setLocalLocation(tz.getLocation('Europe/Istanbul'));
-      developer.log('⚠️ Using fallback timezone: Europe/Istanbul');
+      LocalTimezone.useFallbackIfNeeded();
+      developer.log('⚠️ Device timezone unavailable; using UTC for device UI');
     } catch (fallbackError) {
       developer.log('❌ Critical timezone error: $fallbackError');
     }
@@ -48,6 +41,15 @@ Future<void> main() async {
 
   final now = tz.TZDateTime.now(tz.local);
   developer.log('⏰ Current local time: $now');
+
+  if (Platform.isAndroid) {
+    try {
+      await PrayerBackgroundWorkRegistrar().registerAndroid();
+    } catch (error) {
+      developer.log('Prayer background work registration failed: '
+          '${error.runtimeType}');
+    }
+  }
 
   runApp(
     ScreenUtilInit(
@@ -57,6 +59,18 @@ Future<void> main() async {
       builder: (context, child) => const ProviderScope(child: PrayerApp()),
     ),
   );
+  unawaited(_initializeMobileAds());
+}
+
+Future<void> _initializeMobileAds() async {
+  try {
+    await MobileAds.instance.initialize().timeout(const Duration(seconds: 8));
+    developer.log('✅ MobileAds initialized');
+  } on TimeoutException {
+    developer.log('⚠️ MobileAds initialization timed out; UI is available');
+  } catch (error) {
+    developer.log('⚠️ MobileAds init error: $error');
+  }
 }
 
 class PrayerApp extends StatelessWidget {

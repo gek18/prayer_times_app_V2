@@ -1,18 +1,19 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:google_fonts/google_fonts.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:prayer_times_app/data/services/notification_service.dart';
+import 'package:prayer_times_app/data/services/prayer_background_work.dart';
+import 'package:prayer_times_app/data/repositories/prayer_calculation_settings_repository.dart';
+import 'package:prayer_times_app/data/services/prayer_calculation.dart';
 import 'dart:developer' as developer;
 
 class AppSettingsPage extends ConsumerStatefulWidget {
-  final FlutterLocalNotificationsPlugin notificationsPlugin;
-  final VoidCallback? onSettingsChanged;
+  final Future<void> Function()? onSettingsChanged;
 
   const AppSettingsPage({
     super.key,
-    required this.notificationsPlugin,
     this.onSettingsChanged,
   });
 
@@ -42,6 +43,20 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
 
   bool _notificationsEnabled = true;
   bool _exactAlarmsAllowed = true;
+  PrayerMethod? _methodOverride;
+  AsrSchool _asrSchool = AsrSchool.standard;
+  LatitudeRule? _latitudeRuleOverride;
+  final _offsets = <PrayerEvent, TextEditingController>{
+    for (final event in PrayerEvent.values) event: TextEditingController(),
+  };
+
+  @override
+  void dispose() {
+    for (final controller in _offsets.values) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -55,7 +70,7 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
 
     try {
       final notif = await notificationService.areNotificationsEnabled();
-      final exact = await notificationService.ensureExactAlarmsEnabled();
+      final exact = await notificationService.canScheduleExactAlarms();
 
       if (mounted) {
         setState(() {
@@ -64,7 +79,7 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
         });
       }
 
-      if (!notif || !exact) {
+      if (mounted && (!notif || !exact)) {
         _showPermissionDialog(notifEnabled: notif, exactAllowed: exact);
       }
     } catch (e) {
@@ -113,10 +128,19 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
 
   Future<void> _loadSettings() async {
     final prefs = await SharedPreferences.getInstance();
+    final calculation = PrayerCalculationSettingsRepository().loadFrom(prefs);
 
+    if (!mounted) return;
     setState(() {
       _selectedMuezzin = prefs.getString(kPrayerVoiceKey) ?? 'mishary.mp3';
       _preFajrReminder = prefs.getBool(kPreFajrReminderEnabled) ?? true;
+      _methodOverride = calculation.methodOverride;
+      _asrSchool = calculation.asrSchool;
+      _latitudeRuleOverride = calculation.latitudeRuleOverride;
+      for (final event in PrayerEvent.values) {
+        _offsets[event]!.text =
+            calculation.minuteOffsets[event]?.toString() ?? '';
+      }
     });
 
     developer.log(
@@ -125,14 +149,46 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
   }
 
   Future<void> _saveSettings() async {
+    final offsets = <PrayerEvent, int>{};
+    for (final event in PrayerEvent.values) {
+      final text = _offsets[event]!.text.trim();
+      if (text.isEmpty) continue;
+      final value = int.tryParse(text);
+      if (value == null || value.abs() > 180) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('تعديل الدقائق يجب أن يكون بين −180 و180')),
+        );
+        return;
+      }
+      offsets[event] = value;
+    }
     final prefs = await SharedPreferences.getInstance();
 
     await prefs.setString(kPrayerVoiceKey, _selectedMuezzin);
     await prefs.setBool(kPreFajrReminderEnabled, _preFajrReminder);
+    await PrayerCalculationSettingsRepository().save(
+      PrayerCalculationPreferences(
+        methodOverride: _methodOverride,
+        asrSchool: _asrSchool,
+        latitudeRuleOverride: _latitudeRuleOverride,
+        minuteOffsets: offsets,
+      ),
+    );
 
     developer.log("💾 Settings saved!");
 
-    widget.onSettingsChanged?.call();
+    try {
+      await widget.onSettingsChanged?.call();
+    } catch (error) {
+      developer.log('Failed to refresh notifications after settings: $error');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+            content: Text('تم حفظ الإعدادات، لكن تعذّر تحديث الإشعارات.')),
+      );
+      return;
+    }
 
     if (!mounted) return;
 
@@ -151,6 +207,54 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
     );
   }
 
+  Future<void> _scheduleDebugTestNotification() async {
+    try {
+      await ref.read(notificationServiceProvider).scheduleDebugTestNotification(
+            soundFileName: _selectedMuezzin,
+          );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('سيصل إشعار الاختبار خلال 15 ثانية')),
+      );
+    } catch (error) {
+      developer.log('Debug notification test failed: $error');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذّر جدولة إشعار الاختبار')),
+      );
+    }
+  }
+
+  Future<void> _runDebugBackgroundRefresh() async {
+    final succeeded = await PrayerBackgroundRefresh(trigger: 'debug_ui').run();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          succeeded ? 'اكتمل تشخيص تحديث الخلفية' : 'تعذّر تشخيص تحديث الخلفية',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _enqueueDebugBackgroundWorker() async {
+    try {
+      await PrayerBackgroundWorkRegistrar().enqueueDebugWorkerOnce();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('تمت إضافة مهمة WorkManager التشخيصية مرة واحدة'),
+        ),
+      );
+    } catch (error) {
+      developer.log('Debug background worker enqueue failed: $error');
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('تعذّر إضافة مهمة WorkManager التشخيصية')),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final h = MediaQuery.of(context).size.height;
@@ -159,7 +263,7 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
       backgroundColor: const Color(0xFF1C1C1E),
       appBar: AppBar(
         title: Text(
-          'إعدادات المؤذن',
+          'إعدادات الصلاة والأذان',
           style: GoogleFonts.tajawal(
             color: Colors.white,
             fontWeight: FontWeight.bold,
@@ -203,6 +307,95 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
                 ),
               ),
             const SizedBox(height: 20),
+            ExpansionTile(
+              title: const Text('إعدادات الحساب المتقدمة',
+                  style: TextStyle(color: Colors.white)),
+              subtitle: const Text('الطريقة تلقائية حسب الدولة ويمكن تغييرها',
+                  style: TextStyle(color: Colors.white70)),
+              children: [
+                DropdownButtonFormField<PrayerMethod?>(
+                  key: ValueKey('method:${_methodOverride?.name}'),
+                  initialValue: _methodOverride,
+                  hint: const Text('تلقائي حسب الدولة'),
+                  dropdownColor: const Color(0xFF2C2C2E),
+                  decoration: const InputDecoration(labelText: 'طريقة الحساب'),
+                  items: [
+                    const DropdownMenuItem<PrayerMethod?>(
+                      value: null,
+                      child: Text('تلقائي حسب الدولة'),
+                    ),
+                    for (final method in PrayerMethod.values)
+                      DropdownMenuItem<PrayerMethod?>(
+                        value: method,
+                        child: Text(PrayerCalculationProfile(
+                          method: method,
+                          asrSchool: AsrSchool.standard,
+                          latitudeRule: LatitudeRule.middleOfNight,
+                          minuteOffsets: const {},
+                          isAutomaticMethod: false,
+                        ).methodName),
+                      ),
+                  ],
+                  onChanged: (value) => setState(() => _methodOverride = value),
+                ),
+                DropdownButtonFormField<AsrSchool>(
+                  key: ValueKey('asr:${_asrSchool.name}'),
+                  initialValue: _asrSchool,
+                  dropdownColor: const Color(0xFF2C2C2E),
+                  decoration: const InputDecoration(labelText: 'حساب العصر'),
+                  items: const [
+                    DropdownMenuItem(
+                        value: AsrSchool.standard, child: Text('الجمهور')),
+                    DropdownMenuItem(
+                        value: AsrSchool.hanafi, child: Text('الحنفي')),
+                  ],
+                  onChanged: (value) =>
+                      setState(() => _asrSchool = value ?? AsrSchool.standard),
+                ),
+                DropdownButtonFormField<LatitudeRule?>(
+                  key: ValueKey('latitude:${_latitudeRuleOverride?.name}'),
+                  initialValue: _latitudeRuleOverride,
+                  hint: const Text('تلقائي'),
+                  dropdownColor: const Color(0xFF2C2C2E),
+                  decoration: const InputDecoration(
+                      labelText: 'قاعدة خطوط العرض المرتفعة'),
+                  items: const [
+                    DropdownMenuItem<LatitudeRule?>(
+                        value: null, child: Text('تلقائي')),
+                    DropdownMenuItem<LatitudeRule?>(
+                        value: LatitudeRule.middleOfNight,
+                        child: Text('منتصف الليل')),
+                    DropdownMenuItem<LatitudeRule?>(
+                        value: LatitudeRule.seventhOfNight,
+                        child: Text('سُبع الليل')),
+                    DropdownMenuItem<LatitudeRule?>(
+                        value: LatitudeRule.twilightAngle,
+                        child: Text('زاوية الشفق')),
+                  ],
+                  onChanged: (value) =>
+                      setState(() => _latitudeRuleOverride = value),
+                ),
+                const SizedBox(height: 12),
+                const Text('تعديل دقائق كل صلاة (اختياري)',
+                    style: TextStyle(color: Colors.white70)),
+                for (final event in PrayerEvent.values)
+                  TextField(
+                    controller: _offsets[event],
+                    keyboardType:
+                        const TextInputType.numberWithOptions(signed: true),
+                    decoration: InputDecoration(
+                        labelText: switch (event) {
+                      PrayerEvent.fajr => 'الفجر',
+                      PrayerEvent.sunrise => 'الشروق',
+                      PrayerEvent.dhuhr => 'الظهر',
+                      PrayerEvent.asr => 'العصر',
+                      PrayerEvent.maghrib => 'المغرب',
+                      PrayerEvent.isha => 'العشاء',
+                    }),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 20),
             Text(
               'اختيار المؤذن',
               style: GoogleFonts.tajawal(
@@ -242,6 +435,35 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
               ),
               onChanged: (v) => setState(() => _selectedMuezzin = v!),
             ),
+            if (kDebugMode && prayerDebugNotificationTestEnabled) ...[
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _scheduleDebugTestNotification,
+                  icon: const Icon(Icons.notifications_active_outlined),
+                  label: const Text('اختبار إشعار الأذان (Debug فقط)'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _runDebugBackgroundRefresh,
+                  icon: const Icon(Icons.sync_outlined),
+                  label: const Text('تشخيص تحديث الخلفية (Debug فقط)'),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: _enqueueDebugBackgroundWorker,
+                  icon: const Icon(Icons.work_history_outlined),
+                  label: const Text('اختبار عامل WorkManager (مرة واحدة)'),
+                ),
+              ),
+            ],
             const SizedBox(height: 40),
             const Divider(color: Colors.white24),
             const SizedBox(height: 20),
@@ -306,6 +528,13 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
                   ),
                 ),
               ),
+            ),
+            TextButton(
+              onPressed: () => showLicensePage(
+                context: context,
+                applicationName: 'أوقات الصلاة',
+              ),
+              child: const Text('التراخيص ومصدر المناطق الزمنية'),
             ),
             const SizedBox(height: 40),
           ],

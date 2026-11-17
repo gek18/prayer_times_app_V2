@@ -1,12 +1,10 @@
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
-import 'package:adhan/adhan.dart';
-import 'package:prayer_times_app/data/services/notification_service.dart';
+import 'package:prayer_times_app/data/services/prayer_calculation.dart';
 import 'package:prayer_times_app/presentation/qubla_finder.dart';
 import 'package:prayer_times_app/presentation/viewmodels/prayer_viewmodel.dart';
 import 'package:prayer_times_app/presentation/settings/app_settings_page.dart';
@@ -16,22 +14,47 @@ import 'package:prayer_times_app/presentation/widgets/prayer_banner_ad.dart';
 class HomePage extends ConsumerWidget {
   const HomePage({super.key});
 
-  static DateTime? _lastInterstitialShown;
+  Future<void> _chooseManualLocation(
+      BuildContext context, PrayerViewModel viewModel) async {
+    var entered = '';
+    final query = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('اختيار الموقع يدويًا'),
+        content: TextField(
+          autofocus: true,
+          decoration: const InputDecoration(
+            hintText: 'المدينة، الدولة',
+          ),
+          onChanged: (value) => entered = value,
+          onSubmitted: (value) => Navigator.pop(dialogContext, value),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('إلغاء'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, entered),
+            child: const Text('اختيار'),
+          ),
+        ],
+      ),
+    );
+    if (query != null && query.trim().isNotEmpty) {
+      await viewModel.selectManualLocation(query);
+    }
+  }
+
+  // ✅ ضع هنا Interstitial الحقيقي حقك (اللي اشتغل معك)
+  // أو استخدم اختبار Google:
+  // ca-app-pub-3940256099942544/1033173712
+  static const String _interstitialUnitId =
+      'ca-app-pub-7377275238992640/8129422673';
 
   void _showInterstitialAndNavigate(BuildContext context, Widget page) {
-    final now = DateTime.now();
-
-    if (_lastInterstitialShown != null &&
-        now.difference(_lastInterstitialShown!) < const Duration(seconds: 30)) {
-      debugPrint('⏱️ Interstitial cooldown active, navigating without ad');
-      Navigator.push(context, MaterialPageRoute(builder: (_) => page));
-      return;
-    }
-
-    _lastInterstitialShown = now;
-
     InterstitialAd.load(
-      adUnitId: 'ca-app-pub-3322345933938430/4543357572',
+      adUnitId: _interstitialUnitId,
       request: const AdRequest(),
       adLoadCallback: InterstitialAdLoadCallback(
         onAdLoaded: (InterstitialAd ad) {
@@ -54,7 +77,6 @@ class HomePage extends ConsumerWidget {
         },
         onAdFailedToLoad: (LoadAdError error) {
           debugPrint('❌ Failed to load interstitial: $error');
-
           Navigator.push(context, MaterialPageRoute(builder: (_) => page));
         },
       ),
@@ -65,7 +87,6 @@ class HomePage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(prayerViewModelProvider);
     final viewModel = ref.read(prayerViewModelProvider.notifier);
-    final notificationService = ref.read(notificationServiceProvider);
 
     final timerStyle = GoogleFonts.robotoMono(
       fontSize: 46.sp,
@@ -101,8 +122,6 @@ class HomePage extends ConsumerWidget {
                 MaterialPageRoute(
                   builder: (context) => AppSettingsPage(
                     onSettingsChanged: viewModel.refreshNotifications,
-                    notificationsPlugin:
-                        notificationService.flutterLocalNotificationsPlugin,
                   ),
                 ),
               );
@@ -144,7 +163,7 @@ class HomePage extends ConsumerWidget {
                           Center(
                             child: PrayerBannerAd(
                               adUnitId:
-                                  'ca-app-pub-3322345933938430/6573012749',
+                                  'ca-app-pub-7377275238992640/1630852181',
                             ),
                           ),
                           SizedBox(height: 20.h),
@@ -156,6 +175,32 @@ class HomePage extends ConsumerWidget {
                               color: Colors.white,
                             ),
                           ),
+                          TextButton(
+                            onPressed: () =>
+                                _chooseManualLocation(context, viewModel),
+                            child: const Text('اختيار الموقع يدويًا'),
+                          ),
+                          if (state.isManualLocation ||
+                              (state.prayerTimes == null &&
+                                  state.errorMessage.isNotEmpty))
+                            TextButton(
+                              onPressed: viewModel.useCurrentLocation,
+                              child: const Text('استخدام موقعي الحالي'),
+                            ),
+                          if (state.calculationMethodName.isNotEmpty)
+                            Text(
+                              'طريقة الحساب: ${state.calculationMethodName}',
+                              style: GoogleFonts.tajawal(
+                                fontSize: 13.sp,
+                                color: Colors.white70,
+                              ),
+                            ),
+                          if (state.errorMessage.isNotEmpty)
+                            Text(
+                              state.errorMessage,
+                              style: GoogleFonts.tajawal(
+                                  color: Colors.orangeAccent),
+                            ),
                           SizedBox(height: 6.h),
                           Text(
                             state.hijriDate,
@@ -176,63 +221,73 @@ class HomePage extends ConsumerWidget {
                           ),
                           SizedBox(height: 10.h),
                           Text(
-                            viewModel.formatDuration(
-                              state.timeUntilNextPrayer,
-                            ),
+                            viewModel.formatDuration(state.timeUntilNextPrayer),
                             style: timerStyle,
                           ),
                           SizedBox(height: 30.h),
-                          if (state.prayerTimes != null) ...[
+                          if (state.dayResult != null) ...[
                             _buildPrayerRow(
                               context,
-                              'الفجر',
-                              viewModel.formatTime(state.prayerTimes?.fajr),
+                              state.dayResult!.isEstimated(PrayerEvent.fajr)
+                                  ? 'الفجر (تقديري)'
+                                  : 'الفجر',
+                              viewModel.formatTime(
+                                  state.dayResult?.timeFor(PrayerEvent.fajr)),
                               'fajr.svg',
-                              state.nextPrayer == Prayer.fajr,
+                              viewModel
+                                  .isNextEventOnDisplayedDate(PrayerEvent.fajr),
                               prayerTimeStyle,
                             ),
                             _buildPrayerRow(
                               context,
                               'الشروق',
-                              viewModel.formatTime(
-                                state.prayerTimes?.sunrise,
-                              ),
+                              viewModel.formatTime(state.dayResult
+                                  ?.timeFor(PrayerEvent.sunrise)),
                               'sunrise.svg',
-                              state.nextPrayer == Prayer.sunrise,
+                              viewModel.isNextEventOnDisplayedDate(
+                                  PrayerEvent.sunrise),
                               prayerTimeStyle,
                             ),
                             _buildPrayerRow(
                               context,
                               'الظهر',
-                              viewModel.formatTime(state.prayerTimes?.dhuhr),
+                              viewModel.formatTime(
+                                  state.dayResult?.timeFor(PrayerEvent.dhuhr)),
                               'dhuhr.svg',
-                              state.nextPrayer == Prayer.dhuhr,
+                              viewModel.isNextEventOnDisplayedDate(
+                                  PrayerEvent.dhuhr),
                               prayerTimeStyle,
                             ),
                             _buildPrayerRow(
                               context,
                               'العصر',
-                              viewModel.formatTime(state.prayerTimes?.asr),
+                              viewModel.formatTime(
+                                  state.dayResult?.timeFor(PrayerEvent.asr)),
                               'asr.svg',
-                              state.nextPrayer == Prayer.asr,
+                              viewModel
+                                  .isNextEventOnDisplayedDate(PrayerEvent.asr),
                               prayerTimeStyle,
                             ),
                             _buildPrayerRow(
                               context,
                               'المغرب',
-                              viewModel.formatTime(
-                                state.prayerTimes?.maghrib,
-                              ),
+                              viewModel.formatTime(state.dayResult
+                                  ?.timeFor(PrayerEvent.maghrib)),
                               'maghrib.svg',
-                              state.nextPrayer == Prayer.maghrib,
+                              viewModel.isNextEventOnDisplayedDate(
+                                  PrayerEvent.maghrib),
                               prayerTimeStyle,
                             ),
                             _buildPrayerRow(
                               context,
-                              'العشاء',
-                              viewModel.formatTime(state.prayerTimes?.isha),
+                              state.dayResult!.isEstimated(PrayerEvent.isha)
+                                  ? 'العشاء (تقديري)'
+                                  : 'العشاء',
+                              viewModel.formatTime(
+                                  state.dayResult?.timeFor(PrayerEvent.isha)),
                               'isha.svg',
-                              state.nextPrayer == Prayer.isha,
+                              viewModel
+                                  .isNextEventOnDisplayedDate(PrayerEvent.isha),
                               prayerTimeStyle,
                             ),
                           ],

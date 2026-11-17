@@ -8,12 +8,12 @@
 
 /* Begin PBXBuildFile section */
 	/* Adhan CAF sounds */
-		AAC001 /* abdulbasit.caf in Resources */ = {isa = PBXBuildFile; fileRef = AAC002 /* abdulbasit.caf */; };
-		AAC003 /* mekkah.caf in Resources */ = {isa = PBXBuildFile; fileRef = AAC004 /* mekkah.caf */; };
-		AAC005 /* mishary.caf in Resources */ = {isa = PBXBuildFile; fileRef = AAC006 /* mishary.caf */; };
-		AAC007 /* naseer.caf in Resources */ = {isa = PBXBuildFile; fileRef = AAC008 /* naseer.caf */; };
-		AAC009 /* notification.caf in Resources */ = {isa = PBXBuildFile; fileRef = AAC00A /* notification.caf */; };
-		AAC00B /* yasir.caf in Resources */ = {isa = PBXBuildFile; fileRef = AAC00C /* yasir.caf */; };
+		A00000000000000000000001 /* abdulbasit.caf in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000001 /* abdulbasit.caf */; };
+		A00000000000000000000002 /* mekkah.caf in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000002 /* mekkah.caf */; };
+		A00000000000000000000003 /* mishary.caf in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000003 /* mishary.caf */; };
+		A00000000000000000000004 /* naseer.caf in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000004 /* naseer.caf */; };
+		A00000000000000000000005 /* notification.caf in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000005 /* notification.caf */; };
+		A00000000000000000000006 /* yasir.caf in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000006 /* yasir.caf */; };
 
 		1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */ = {isa = PBXBuildFile; fileRef = 1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */; };
 		331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 331C807B294A618700263BE5 /* RunnerTests.swift */; };
@@ -63,6 +63,12 @@
 		97C146FD1CF9000F007C117D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		97C147001CF9000F007C117D /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		B00000000000000000000001 /* abdulbasit.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = Resources/abdulbasit.caf; sourceTree = "<group>"; };
+		B00000000000000000000002 /* mekkah.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = Resources/mekkah.caf; sourceTree = "<group>"; };
+		B00000000000000000000003 /* mishary.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = Resources/mishary.caf; sourceTree = "<group>"; };
+		B00000000000000000000004 /* naseer.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = Resources/naseer.caf; sourceTree = "<group>"; };
+		B00000000000000000000005 /* notification.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = Resources/notification.caf; sourceTree = "<group>"; };
+		B00000000000000000000006 /* yasir.caf */ = {isa = PBXFileReference; lastKnownFileType = file; path = Resources/yasir.caf; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -124,6 +130,12 @@
 				1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */,
 				1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */,
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
+				B00000000000000000000001 /* abdulbasit.caf */,
+				B00000000000000000000002 /* mekkah.caf */,
+				B00000000000000000000003 /* mishary.caf */,
+				B00000000000000000000004 /* naseer.caf */,
+				B00000000000000000000005 /* notification.caf */,
+				B00000000000000000000006 /* yasir.caf */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
 			);
 			path = Runner;
@@ -226,12 +238,12 @@
 				97C146FC1CF9000F007C117D /* Main.storyboard in Resources */,
 
 				/* 🔥 Adhan CAF files added here */
-				AAC001 /* abdulbasit.caf in Resources */,
-				AAC003 /* mekkah.caf in Resources */,
-				AAC005 /* mishary.caf in Resources */,
-				AAC007 /* naseer.caf in Resources */,
-				AAC009 /* notification.caf in Resources */,
-				AAC00B /* yasir.caf in Resources */,
+				A00000000000000000000001 /* abdulbasit.caf in Resources */,
+				A00000000000000000000002 /* mekkah.caf in Resources */,
+				A00000000000000000000003 /* mishary.caf in Resources */,
+				A00000000000000000000004 /* naseer.caf in Resources */,
+				A00000000000000000000005 /* notification.caf in Resources */,
+				A00000000000000000000006 /* yasir.caf in Resources */,
 
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -363,7 +375,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 12.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 14.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = iphoneos;
@@ -489,7 +501,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 12.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 14.0;
 				MTL_ENABLE_DEBUG_INFO = YES;
 				ONLY_ACTIVE_ARCH = YES;
 				SDKROOT = iphoneos;
@@ -540,7 +552,7 @@
 				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
-				IPHONEOS_DEPLOYMENT_TARGET = 12.0;
+				IPHONEOS_DEPLOYMENT_TARGET = 14.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				SDKROOT = iphoneos;
 				SUPPORTED_PLATFORMS = iphoneos;

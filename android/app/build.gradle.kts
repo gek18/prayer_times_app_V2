@@ -4,10 +4,19 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+import java.util.Properties
+import java.io.FileInputStream
+
+val keystoreProperties = Properties()
+val keystorePropertiesFile = rootProject.file("key.properties")
+if (keystorePropertiesFile.exists()) {
+    keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+}
+
 android {
     namespace = "com.wisam.salatTime"
     compileSdk = 36
-    ndkVersion = "21.2.13676358"
+    ndkVersion = "27.0.12077973"
 
     defaultConfig {
         applicationId = "com.wisam.salatTime"
@@ -16,20 +25,29 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
 
-        //  لتجنب أخطاء تعدد ملفات Dex
+        // لتجنب أخطاء تعدد ملفات Dex
         multiDexEnabled = true
+    }
+
+    signingConfigs {
+        create("release") {
+            keyAlias = keystoreProperties["keyAlias"] as String?
+            keyPassword = keystoreProperties["keyPassword"] as String?
+            storeFile = (keystoreProperties["storeFile"] as String?)?.let { file(it) }
+            storePassword = keystoreProperties["storePassword"] as String?
+        }
     }
 
     buildFeatures {
         viewBinding = true
     }
 
-    //  منع ضغط ملفات الصوت داخل APK
+    // منع ضغط ملفات الصوت داخل APK
     androidResources {
         noCompress += listOf("mp3", "wav", "ogg")
     }
 
-    //  إعدادات Java & Desugar لتشغيل Java 17
+    // إعدادات Java & Desugar لتشغيل Java 17
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -47,7 +65,7 @@ android {
         }
     }
 
-    //  أنواع البناء
+    // أنواع البناء
     buildTypes {
         getByName("debug") {
             isMinifyEnabled = false
@@ -58,20 +76,22 @@ android {
         getByName("release") {
             isMinifyEnabled = false
             isShrinkResources = false
-            signingConfig = signingConfigs.getByName("debug")
 
-            //  إصلاح أخطاء DEX المحتملة
+            // ✅ هذا أهم سطر: توقيع release بالمفتاح الحقيقي
+            signingConfig = signingConfigs.getByName("release")
+
+            // إصلاح أخطاء DEX المحتملة
             multiDexKeepProguard = file("multidex-config.pro")
         }
     }
 
-    //  تعطيل توقف Lint في حال وجود تحذيرات
+    // تعطيل توقف Lint في حال وجود تحذيرات
     lint {
         checkReleaseBuilds = false
         abortOnError = false
     }
 
-    //  استبعاد الملفات المكررة من المكتبات
+    // استبعاد الملفات المكررة من المكتبات
     packaging {
         resources {
             excludes += listOf(
@@ -96,9 +116,9 @@ flutter {
 }
 
 dependencies {
-    //  دعم تعدد DEX لتفادي أخطاء build المستقبلية
+    // دعم تعدد DEX لتفادي أخطاء build المستقبلية
     implementation("androidx.multidex:multidex:2.0.1")
 
-    //  مكتبة desugar لتوافق Java 17
+    // مكتبة desugar لتوافق Java 17
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 }
