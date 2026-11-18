@@ -263,3 +263,125 @@ workflows:
       - build/ios/ipa/*.ipa
       - build/codemagic-logs/*.log
       - /tmp/xcodebuild_logs/*.log
+
+  ios_testflight_upload:
+    name: iOS TestFlight upload (manual, no automatic submission)
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+    integrations:
+      app_store_connect: codemagic-prayer-ios
+    environment:
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.wisam.salatTime
+      flutter: 3.38.6
+      xcode: 26.4
+      cocoapods: 1.16.2
+    # No triggering events: start this workflow manually in Codemagic.
+    scripts:
+      - name: Verify pinned tools and app version
+        script: |
+          set -euo pipefail
+          flutter --version
+          dart_output=$(dart --version 2>&1)
+          printf '%s\n' "$dart_output"
+          xcode_output=$(xcodebuild -version)
+          printf '%s\n' "$xcode_output"
+          pod --version
+          test "$(flutter --version --machine | python3 -c 'import json,sys; print(json.load(sys.stdin)["frameworkVersion"])')" = "3.38.6"
+          case "$dart_output" in
+            'Dart SDK version: 3.10.7 '*) ;;
+            *) echo "Expected Dart 3.10.7, got: $dart_output" >&2; exit 1 ;;
+          esac
+          xcode_version=$(printf '%s\n' "$xcode_output" | awk 'NR == 1 { print $2 }')
+          case "$xcode_version" in
+            26.4|26.4.*) ;;
+            *) echo "Expected Xcode 26.4.x, got: $xcode_version" >&2; exit 1 ;;
+          esac
+          test "$(pod --version)" = "1.16.2"
+          app_version=$(awk '/^version:[[:space:]]*/ { print $2; exit }' pubspec.yaml)
+          test "$app_version" = "3.2.0+2"
+      - name: Get locked Flutter packages
+        script: |
+          set -euo pipefail
+          lock_before=$(shasum -a 256 pubspec.lock | awk '{ print $1 }')
+          flutter pub get --enforce-lockfile
+          lock_after=$(shasum -a 256 pubspec.lock | awk '{ print $1 }')
+          test "$lock_before" = "$lock_after"
+      - name: Run Flutter tests
+        script: flutter test --no-pub
+      - name: Run Flutter analyzer and retain diagnostics
+        script: |
+          set -o pipefail
+          mkdir -p build/codemagic-logs
+          set +e
+          flutter analyze --no-pub 2>&1 | tee build/codemagic-logs/flutter-analyze-testflight.log
+          analyze_status=${PIPESTATUS[0]}
+          set -e
+          if grep -Eq '^[[:space:]]*(warning|error)[[:space:]]+(-|•)[[:space:]]' build/codemagic-logs/flutter-analyze-testflight.log; then
+            exit 1
+          fi
+          if [ "$analyze_status" -ne 0 ] && ! grep -Eq '^[[:space:]]*info[[:space:]]+(-|•)[[:space:]]' build/codemagic-logs/flutter-analyze-testflight.log; then
+            exit "$analyze_status"
+          fi
+      - name: Install locked iOS CocoaPods
+        script: |
+          set -euo pipefail
+          mkdir -p build/codemagic-logs
+          cd ios
+          pod install --deployment --verbose 2>&1 | tee ../build/codemagic-logs/pod-install-testflight.log
+      - name: Apply App Store provisioning profiles
+        script: xcode-project use-profiles --project ios/Runner.xcodeproj
+      - name: Verify generated App Store export options
+        script: |
+          set -euo pipefail
+          export_options="$HOME/export_options.plist"
+          test -s "$export_options"
+          plutil -lint "$export_options"
+          export_method=$(/usr/libexec/PlistBuddy -c 'Print :method' "$export_options")
+          case "$export_method" in
+            app-store|app-store-connect) ;;
+            *) echo "Expected an App Store export method, got: $export_method" >&2; exit 1 ;;
+          esac
+          profile_mapping=$(/usr/libexec/PlistBuddy -c 'Print :provisioningProfiles:com.wisam.salatTime' "$export_options")
+          test -n "$profile_mapping"
+          printf 'Export method: %s\nProvisioning profile mapping for com.wisam.salatTime: present\n' "$export_method"
+      - name: Build signed iOS IPA for upload
+        script: |
+          set -o pipefail
+          mkdir -p build/codemagic-logs
+          flutter build ipa --release -v \
+            --export-options-plist="$HOME/export_options.plist" \
+            2>&1 | tee build/codemagic-logs/flutter-build-ipa-upload.log
+      - name: Verify privacy manifest in signed Runner.app
+        script: |
+          set -euo pipefail
+          app=$(find build/ios/archive -type d -name Runner.app -print -quit)
+          test -n "$app"
+          privacy_manifest="$app/geocoding_ios_privacy.bundle/PrivacyInfo.xcprivacy"
+          test -s "$privacy_manifest"
+          plutil -lint "$privacy_manifest"
+      - name: Gate App Store Connect publishing on IPA and privacy checks
+        script: |
+          set -euo pipefail
+          ipa_files=(build/ios/ipa/*.ipa)
+          if [ "${#ipa_files[@]}" -ne 1 ] || [ ! -s "${ipa_files[0]}" ]; then
+            echo "Expected exactly one non-empty IPA in build/ios/ipa/." >&2
+            exit 1
+          fi
+          app=$(find build/ios/archive -type d -name Runner.app -print -quit)
+          test -n "$app"
+          privacy_manifest="$app/geocoding_ios_privacy.bundle/PrivacyInfo.xcprivacy"
+          test -s "$privacy_manifest"
+          plutil -lint "$privacy_manifest"
+          echo 'Pre-upload checks passed: one non-empty IPA and valid geocoding_ios privacy manifest.'
+    artifacts:
+      - build/ios/ipa/*.ipa
+      - build/codemagic-logs/*.log
+      - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        # Upload the IPA to App Store Connect only. No TestFlight review or App Store submission.
+        submit_to_testflight: false
+        submit_to_app_store: false
