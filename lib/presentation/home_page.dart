@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:flutter_svg/flutter_svg.dart';
-import 'package:google_mobile_ads/google_mobile_ads.dart';
+import 'package:prayer_times_app/core/config/ad_config.dart';
+import 'package:prayer_times_app/core/services/interstitial_ad_manager.dart';
 import 'package:prayer_times_app/data/services/prayer_calculation.dart';
 import 'package:prayer_times_app/presentation/qubla_finder.dart';
 import 'package:prayer_times_app/presentation/viewmodels/prayer_viewmodel.dart';
@@ -11,8 +14,19 @@ import 'package:prayer_times_app/presentation/settings/app_settings_page.dart';
 import 'package:prayer_times_app/presentation/hisn_page.dart';
 import 'package:prayer_times_app/presentation/widgets/prayer_banner_ad.dart';
 
-class HomePage extends ConsumerWidget {
+class HomePage extends ConsumerStatefulWidget {
   const HomePage({super.key});
+
+  @override
+  ConsumerState<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends ConsumerState<HomePage> {
+  @override
+  void initState() {
+    super.initState();
+    unawaited(ref.read(interstitialAdManagerProvider).start());
+  }
 
   Future<void> _chooseManualLocation(
       BuildContext context, PrayerViewModel viewModel) async {
@@ -46,45 +60,24 @@ class HomePage extends ConsumerWidget {
     }
   }
 
-  // ✅ ضع هنا Interstitial الحقيقي حقك (اللي اشتغل معك)
-  // أو استخدم اختبار Google:
-  // ca-app-pub-3940256099942544/1033173712
-  static const String _interstitialUnitId =
-      'ca-app-pub-7377275238992640/8129422673';
-
-  void _showInterstitialAndNavigate(BuildContext context, Widget page) {
-    InterstitialAd.load(
-      adUnitId: _interstitialUnitId,
-      request: const AdRequest(),
-      adLoadCallback: InterstitialAdLoadCallback(
-        onAdLoaded: (InterstitialAd ad) {
-          debugPrint('✅ Interstitial loaded');
-
-          ad.fullScreenContentCallback = FullScreenContentCallback(
-            onAdDismissedFullScreenContent: (Ad adObj) {
-              adObj.dispose();
-              debugPrint('✅ Interstitial dismissed');
-              Navigator.push(context, MaterialPageRoute(builder: (_) => page));
-            },
-            onAdFailedToShowFullScreenContent: (Ad adObj, AdError error) {
-              adObj.dispose();
-              debugPrint('❌ Failed to show interstitial: $error');
-              Navigator.push(context, MaterialPageRoute(builder: (_) => page));
-            },
+  void _navigateWithInterstitial(BuildContext context, Widget page) {
+    final route = ModalRoute.of(context);
+    unawaited(
+      ref.read(interstitialAdManagerProvider).navigate(
+        pushPage: () async {
+          if (!mounted || !context.mounted || route?.isCurrent != true) {
+            return;
+          }
+          await Navigator.of(context).push<void>(
+            MaterialPageRoute(builder: (_) => page),
           );
-
-          ad.show();
-        },
-        onAdFailedToLoad: (LoadAdError error) {
-          debugPrint('❌ Failed to load interstitial: $error');
-          Navigator.push(context, MaterialPageRoute(builder: (_) => page));
         },
       ),
     );
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final state = ref.watch(prayerViewModelProvider);
     final viewModel = ref.read(prayerViewModelProvider.notifier);
 
@@ -162,8 +155,7 @@ class HomePage extends ConsumerWidget {
                           SizedBox(height: 16.h),
                           Center(
                             child: PrayerBannerAd(
-                              adUnitId:
-                                  'ca-app-pub-7377275238992640/1630852181',
+                              adUnitId: AdConfig.bannerUnitId,
                             ),
                           ),
                           SizedBox(height: 20.h),
@@ -299,7 +291,7 @@ class HomePage extends ConsumerWidget {
                                 context,
                                 iconPath: 'assets/icons/book.svg',
                                 label: 'حصن المسلم',
-                                onTap: () => _showInterstitialAndNavigate(
+                                onTap: () => _navigateWithInterstitial(
                                   context,
                                   const HisnPage(),
                                 ),
@@ -308,7 +300,7 @@ class HomePage extends ConsumerWidget {
                                 context,
                                 iconPath: 'assets/icons/qubla.svg',
                                 label: 'إتجاه القبلة',
-                                onTap: () => _showInterstitialAndNavigate(
+                                onTap: () => _navigateWithInterstitial(
                                   context,
                                   const QiblaFinder(),
                                 ),

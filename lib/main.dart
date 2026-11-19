@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io' show Platform;
 import 'dart:developer' as developer;
 import 'package:flutter/material.dart';
@@ -10,7 +9,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:timezone/timezone.dart' as tz;
 
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:google_mobile_ads/google_mobile_ads.dart';
 
 import 'package:prayer_times_app/data/services/local_timezone.dart';
 import 'package:prayer_times_app/data/services/prayer_background_work.dart';
@@ -59,18 +57,6 @@ Future<void> main() async {
       builder: (context, child) => const ProviderScope(child: PrayerApp()),
     ),
   );
-  unawaited(_initializeMobileAds());
-}
-
-Future<void> _initializeMobileAds() async {
-  try {
-    await MobileAds.instance.initialize().timeout(const Duration(seconds: 8));
-    developer.log('✅ MobileAds initialized');
-  } on TimeoutException {
-    developer.log('⚠️ MobileAds initialization timed out; UI is available');
-  } catch (error) {
-    developer.log('⚠️ MobileAds init error: $error');
-  }
 }
 
 class PrayerApp extends StatelessWidget {

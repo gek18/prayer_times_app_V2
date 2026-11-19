@@ -452,9 +452,16 @@ workflows:
         script: |
           set -o pipefail
           mkdir -p build/codemagic-logs
+          export ADMOB_TEST_MODE="${ADMOB_TEST_MODE:-false}"
+          case "$ADMOB_TEST_MODE" in
+            true|false) ;;
+            *) echo 'ADMOB_TEST_MODE must be true or false.' >&2; exit 1 ;;
+          esac
+          printf 'AdMob test mode: %s\n' "$ADMOB_TEST_MODE" | tee build/codemagic-logs/flutter-build-ipa-adhoc.log
           flutter build ipa --release -v \
+            --dart-define=ADMOB_TEST_MODE="${ADMOB_TEST_MODE:-false}" \
             --export-options-plist="$HOME/export_options.plist" \
-            2>&1 | tee build/codemagic-logs/flutter-build-ipa-adhoc.log
+            2>&1 | tee -a build/codemagic-logs/flutter-build-ipa-adhoc.log
       - name: Verify privacy manifest and Ad Hoc IPA profile
         script: |
           set -euo pipefail
