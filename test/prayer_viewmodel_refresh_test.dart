@@ -26,7 +26,7 @@ class FakeLocationRepository extends LocationRepository {
   Future<LocationData?> loadCachedLocation() async => location;
 
   @override
-  Future<LocationData> fetchCurrentLocation({
+  Future<LocationData> resolveCurrentLocation({
     double? oldLat,
     double? oldLon,
     bool forceFresh = false,
@@ -102,8 +102,7 @@ void main() {
     final siteZone = tz.getLocation('Europe/Istanbul');
     var now = tz.TZDateTime(siteZone, 2026, 6, 1, 23, 59);
     final midnight = tz.TZDateTime(siteZone, 2026, 6, 2);
-    final coordinates =
-        PrayerCoordinates(41.0082, 28.9784, countryCode: 'TR');
+    final coordinates = PrayerCoordinates(41.0082, 28.9784, countryCode: 'TR');
     expect(midnight.difference(now), const Duration(minutes: 1));
     expect(tz.TZDateTime.from(now, siteZone).day, 1);
     expect(tz.TZDateTime.from(midnight, siteZone).day, 2);
@@ -153,8 +152,7 @@ void main() {
       (tester) async {
     final originalLocalZone = tz.local;
     final instant = DateTime.utc(2026, 6, 1, 20, 59);
-    final coordinates =
-        PrayerCoordinates(41.0082, 28.9784, countryCode: 'TR');
+    final coordinates = PrayerCoordinates(41.0082, 28.9784, countryCode: 'TR');
     final expectedNextFajr = prayerTimesForDate(
       coordinates,
       DateTime.utc(2026, 6, 2),
@@ -186,8 +184,8 @@ void main() {
       expect(snapshots.map((snapshot) => snapshot.date),
           everyElement(DateTime.utc(2026, 6, 1)));
       expect(snapshots[0].untilNextPrayer, snapshots[1].untilNextPrayer);
-      expect(snapshots[0].untilNextPrayer,
-          expectedNextFajr.difference(instant));
+      expect(
+          snapshots[0].untilNextPrayer, expectedNextFajr.difference(instant));
     } finally {
       tz.setLocalLocation(originalLocalZone);
     }

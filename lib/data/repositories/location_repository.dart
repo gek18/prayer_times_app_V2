@@ -10,34 +10,65 @@ import '../services/prayer_location_zone.dart';
 final locationRepositoryProvider = Provider((ref) => LocationRepository());
 
 class LocationData {
-  final double latitude;
-  final double longitude;
-  final String city;
-  final String? countryCode;
-  final String zoneId;
-  final bool isManual;
-
-  LocationData({
+  const LocationData({
     required this.latitude,
     required this.longitude,
     required this.city,
     required this.zoneId,
     this.countryCode,
+    this.region,
     this.isManual = false,
   });
+
+  final double latitude;
+  final double longitude;
+  final String city;
+  final String? countryCode;
+  final String? region;
+  final String zoneId;
+  final bool isManual;
 }
 
 class LocationRepository {
+  LocationRepository({
+    Future<List<Location>> Function(String query)? addressResolver,
+    Future<List<Placemark>> Function(double latitude, double longitude)?
+        placemarkResolver,
+    Future<SharedPreferences> Function()? preferencesLoader,
+  })  : _addressResolver = addressResolver ?? locationFromAddress,
+        _placemarkResolver = placemarkResolver ?? placemarkFromCoordinates,
+        _preferencesLoader = preferencesLoader ?? SharedPreferences.getInstance;
+
+  static const String _kAppliedSnapshot = 'applied_location_snapshot_v1';
   static const String _kCachedSnapshot = 'cached_location_snapshot_v1';
   static const String _kManualSnapshot = 'manual_location_snapshot_v1';
   static const String _kCachedLat = 'cached_lat';
   static const String _kCachedLon = 'cached_lon';
   static const String _kCachedCity = 'cached_city';
 
-  Future<LocationData?> loadCachedLocation() async {
-    final prefs = await SharedPreferences.getInstance();
+  final Future<List<Location>> Function(String query) _addressResolver;
+  final Future<List<Placemark>> Function(double latitude, double longitude)
+      _placemarkResolver;
+  final Future<SharedPreferences> Function() _preferencesLoader;
+
+  Future<LocationData?> loadCachedLocation() =>
+      _loadCachedLocation(migrateLegacy: true);
+
+  /// Reads the active location without repairing or migrating legacy storage.
+  ///
+  /// Candidate resolution uses this form so looking up a current position
+  /// never writes preferences.
+  Future<LocationData?> loadCachedLocationReadOnly() =>
+      _loadCachedLocation(migrateLegacy: false);
+
+  Future<LocationData?> _loadCachedLocation({
+    required bool migrateLegacy,
+  }) async {
+    final prefs = await _preferencesLoader();
+    final appliedSnapshot = prefs.getString(_kAppliedSnapshot);
     final manualSnapshot = prefs.getString(_kManualSnapshot);
-    final snapshot = manualSnapshot ?? prefs.getString(_kCachedSnapshot);
+    final cachedSnapshot = prefs.getString(_kCachedSnapshot);
+    final snapshot = appliedSnapshot ?? manualSnapshot ?? cachedSnapshot;
     if (snapshot != null) {
       try {
         final json = jsonDecode(snapshot);
@@ -46,6 +77,7 @@ class LocationRepository {
           final lon = json['longitude'];
           final city = json['city'];
           final countryCode = json['countryCode'];
+          final region = json['region'];
           final isManual = json['isManual'];
           if (lat is num &&
               lon is num &&
@@ -72,13 +104,18 @@ class LocationRepository {
               city: city,
               zoneId: zoneId,
               countryCode: countryCode is String ? countryCode : null,
+              region: region is String ? region : null,
               isManual: isManual == true,
             );
-            if (storedZone != zoneId) {
-              await prefs.setString(
-                manualSnapshot == null ? _kCachedSnapshot : _kManualSnapshot,
-                jsonEncode(_snapshot(data)),
-              );
+            final sourceKey = appliedSnapshot != null
+                ? _kAppliedSnapshot
+                : manualSnapshot != null
+                    ? _kManualSnapshot
+                    : _kCachedSnapshot;
+            if (migrateLegacy &&
+                sourceKey != _kAppliedSnapshot &&
+                storedZone != zoneId) {
+              await prefs.setString(sourceKey, jsonEncode(_snapshot(data)));
             }
             return data;
           }
@@ -103,7 +140,9 @@ class LocationRepository {
         city: city,
         zoneId: PrayerLocationZone.forCoordinates(lat, lon),
       );
-      await prefs.setString(_kCachedSnapshot, jsonEncode(_snapshot(data)));
+      if (migrateLegacy) {
+        await prefs.setString(_kCachedSnapshot, jsonEncode(_snapshot(data)));
+      }
       return data;
     }
     return null;
@@ -123,11 +162,37 @@ class LocationRepository {
         'longitude': data.longitude,
         'city': data.city,
         'countryCode': data.countryCode,
+        'region': data.region,
         'zoneId': data.zoneId,
         'isManual': data.isManual,
       };
 
   Future<LocationData> fetchCurrentLocation({
+    double? oldLat,
+    double? oldLon,
+    bool forceFresh = false,
+  }) async {
+    final freshLocation = await resolveCurrentLocation(
+      oldLat: oldLat,
+      oldLon: oldLon,
+      forceFresh: forceFresh,
+    );
+    final prefs = await _preferencesLoader();
+    await prefs.setString(
+      _kCachedSnapshot,
+      jsonEncode(_snapshot(freshLocation)),
+    );
+    await prefs.setDouble(_kCachedLat, freshLocation.latitude);
+    await prefs.setDouble(_kCachedLon, freshLocation.longitude);
+    await prefs.setString(_kCachedCity, freshLocation.city);
+    return freshLocation;
+  }
+
+  /// Resolves the current device position without persisting it.
+  ///
+  /// Permission and GPS access occur only when this method is explicitly
+  /// called by a user action or existing foreground refresh flow.
+  Future<LocationData> resolveCurrentLocation({
     double? oldLat,
     double? oldLon,
     bool forceFresh = false,
@@ -180,7 +245,7 @@ class LocationRepository {
       // A verified snapshot may be reused only for exactly the same point.
       // Nearby coordinates can cross a civil time-zone border.
       if (position.latitude == oldLat && position.longitude == oldLon) {
-        final cached = await loadCachedLocation();
+        final cached = await loadCachedLocationReadOnly();
         if (cached != null &&
             cached.latitude == position.latitude &&
             cached.longitude == position.longitude) {
@@ -198,7 +263,7 @@ class LocationRepository {
       );
 
       if (distance < 100) {
-        final cached = await loadCachedLocation();
+        final cached = await loadCachedLocationReadOnly();
         // Distance alone is unsafe at a zone boundary. Reuse only if the
         // fresh coordinate belongs to the same verified zone.
         if (cached != null && !cached.isManual && cached.zoneId == zoneId) {
@@ -208,10 +273,11 @@ class LocationRepository {
     }
 
     String cityName = "مدينة غير معروفة";
+    String? region;
     String? countryCode;
 
     try {
-      final placemarks = await placemarkFromCoordinates(
+      final placemarks = await _placemarkResolver(
         position.latitude,
         position.longitude,
       );
@@ -219,6 +285,7 @@ class LocationRepository {
       if (placemarks.isNotEmpty) {
         final p = placemarks.first;
         countryCode = p.isoCountryCode;
+        region = p.administrativeArea;
 
         cityName = p.locality?.trim().isNotEmpty == true
             ? p.locality!
@@ -228,68 +295,187 @@ class LocationRepository {
       cityName = "مدينة غير معروفة";
     }
 
-    final prefs = await SharedPreferences.getInstance();
     final freshLocation = LocationData(
       latitude: position.latitude,
       longitude: position.longitude,
       city: cityName,
       zoneId: zoneId,
       countryCode: countryCode,
+      region: region,
     );
     if (!_validCoordinates(
         freshLocation.latitude, freshLocation.longitude, freshLocation.city)) {
       throw StateError('Invalid location data');
     }
-    await prefs.setString(
-      _kCachedSnapshot,
-      jsonEncode(_snapshot(freshLocation)),
-    );
-    await prefs.setDouble(_kCachedLat, position.latitude);
-    await prefs.setDouble(_kCachedLon, position.longitude);
-    await prefs.setString(_kCachedCity, cityName);
-
     return freshLocation;
   }
 
-  /// Uses the existing geocoder without requesting GPS or location permission.
-  Future<LocationData> searchManualLocation(String query) async {
+  /// Resolves genuine provider matches without changing applied state.
+  ///
+  /// The platform geocoder may limit result count and geographic coverage.
+  /// Each unique coordinate is reverse-geocoded at most once.
+  Future<List<LocationData>> resolveManualLocationCandidates(
+    String query,
+  ) async {
     final text = query.trim();
     if (text.length < 2) throw ArgumentError.value(query, 'query');
-    final matches = await locationFromAddress(text);
-    if (matches.isEmpty) throw StateError('No matching location');
-    final match = matches.first;
-    List<Placemark> placemarks;
-    try {
-      placemarks = await placemarkFromCoordinates(
+    final matches = await _addressResolver(text);
+    final unique = <String, Location>{};
+    for (final match in matches) {
+      if (!_validCoordinates(match.latitude, match.longitude, text)) continue;
+      final key = '${match.latitude.toStringAsFixed(6)},'
+          '${match.longitude.toStringAsFixed(6)}';
+      unique.putIfAbsent(key, () => match);
+    }
+
+    final candidates = <LocationData>[];
+    for (final match in unique.values) {
+      final zoneId = PrayerLocationZone.forCoordinates(
         match.latitude,
         match.longitude,
       );
+      List<Placemark> placemarks = const [];
+      try {
+        placemarks = await _placemarkResolver(
+          match.latitude,
+          match.longitude,
+        );
+      } catch (_) {
+        // Reverse-geocoding is enrichment only. Keep the query label as the
+        // explicit fallback when the provider cannot name this coordinate.
+      }
+      final place = placemarks.isEmpty ? null : placemarks.first;
+      final city = place?.locality?.trim().isNotEmpty == true
+          ? place!.locality!.trim()
+          : place?.subAdministrativeArea?.trim().isNotEmpty == true
+              ? place!.subAdministrativeArea!.trim()
+              : text;
+      final candidate = LocationData(
+        latitude: match.latitude,
+        longitude: match.longitude,
+        city: city,
+        region: place?.administrativeArea?.trim(),
+        zoneId: zoneId,
+        countryCode: place?.isoCountryCode?.trim(),
+        isManual: true,
+      );
+      if (_validCoordinates(
+        candidate.latitude,
+        candidate.longitude,
+        candidate.city,
+      )) {
+        candidates.add(candidate);
+      }
+    }
+    candidates.sort((a, b) {
+      final city = a.city.toLowerCase().compareTo(b.city.toLowerCase());
+      if (city != 0) return city;
+      final country = (a.countryCode ?? '').compareTo(b.countryCode ?? '');
+      if (country != 0) return country;
+      final region = (a.region ?? '').compareTo(b.region ?? '');
+      if (region != 0) return region;
+      final latitude = a.latitude.compareTo(b.latitude);
+      return latitude != 0 ? latitude : a.longitude.compareTo(b.longitude);
+    });
+    return List.unmodifiable(candidates);
+  }
+
+  /// Commits one previously resolved and explicitly confirmed location.
+  ///
+  /// This is a single-key write, not an ACID transaction across storage,
+  /// application memory, or platform notification APIs.
+  Future<void> persistAppliedLocation(LocationData candidate) async {
+    if (!_validCoordinates(
+      candidate.latitude,
+      candidate.longitude,
+      candidate.city,
+    )) {
+      throw const LocationCandidateFailure('invalid_candidate');
+    }
+    try {
+      final verifiedZone = PrayerLocationZone.forCoordinates(
+        candidate.latitude,
+        candidate.longitude,
+      );
+      if (verifiedZone != candidate.zoneId) {
+        throw const LocationCandidateFailure('zone_mismatch');
+      }
+    } on PrayerLocationZoneFailure {
+      rethrow;
+    }
+
+    final prefs = await _preferencesLoader();
+    try {
+      await prefs.reload();
+    } catch (error) {
+      throw LocationPersistenceFailure('preflight_read_failed', error);
+    }
+    final previous = prefs.getString(_kAppliedSnapshot);
+    final encoded = jsonEncode(_snapshot(candidate));
+    Object? writeError;
+    try {
+      final didWrite = await prefs.setString(_kAppliedSnapshot, encoded);
+      if (didWrite) return;
+      writeError = const LocationPersistenceFailure('write');
+    } catch (error) {
+      writeError = error;
+    }
+
+    try {
+      await prefs.reload();
+      if (prefs.getString(_kAppliedSnapshot) == encoded) return;
+      if (prefs.getString(_kAppliedSnapshot) == previous) {
+        throw LocationPersistenceFailure('write_not_verified', writeError);
+      }
+    } catch (error) {
+      writeError = error;
+    }
+
+    final restored = await _restoreAppliedSnapshot(prefs, previous);
+    if (restored) {
+      throw LocationPersistenceFailure('write_not_verified', writeError);
+    }
+    throw LocationPersistenceFailure('verification_indeterminate', writeError);
+  }
+
+  Future<bool> _restoreAppliedSnapshot(
+    SharedPreferences prefs,
+    String? previous,
+  ) async {
+    try {
+      if (previous == null) {
+        await prefs.remove(_kAppliedSnapshot);
+      } else {
+        await prefs.setString(_kAppliedSnapshot, previous);
+      }
+      await prefs.reload();
+      return prefs.getString(_kAppliedSnapshot) == previous;
     } catch (_) {
-      placemarks = [];
+      return false;
     }
-    final place = placemarks.isEmpty ? null : placemarks.first;
-    final data = LocationData(
-      latitude: match.latitude,
-      longitude: match.longitude,
-      city: place?.locality?.isNotEmpty == true ? place!.locality! : text,
-      zoneId:
-          PrayerLocationZone.forCoordinates(match.latitude, match.longitude),
-      countryCode: place?.isoCountryCode,
-      isManual: true,
-    );
-    if (!_validCoordinates(data.latitude, data.longitude, data.city)) {
-      throw StateError('Invalid location data');
-    }
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      _kManualSnapshot,
-      jsonEncode(_snapshot(data)),
-    );
-    return data;
   }
 
   Future<void> clearManualLocation() async {
-    final prefs = await SharedPreferences.getInstance();
+    final prefs = await _preferencesLoader();
     await prefs.remove(_kManualSnapshot);
   }
+}
+
+class LocationPersistenceFailure implements Exception {
+  const LocationPersistenceFailure(this.code, [this.cause]);
+
+  final String code;
+  final Object? cause;
+
+  @override
+  String toString() => 'LocationPersistenceFailure($code)';
+}
+
+class LocationCandidateFailure implements Exception {
+  const LocationCandidateFailure(this.code);
+
+  final String code;
+
+  @override
+  String toString() => 'LocationCandidateFailure($code)';
 }

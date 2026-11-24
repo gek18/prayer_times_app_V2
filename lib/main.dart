@@ -1,7 +1,6 @@
 import 'dart:io' show Platform;
 import 'dart:developer' as developer;
 import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:hijri/hijri_calendar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -13,6 +12,8 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:prayer_times_app/data/services/local_timezone.dart';
 import 'package:prayer_times_app/data/services/prayer_background_work.dart';
 import 'package:prayer_times_app/data/services/timezone_boundary_license.dart';
+import 'package:prayer_times_app/core/theme/salat_design_tokens.dart';
+import 'package:prayer_times_app/l10n/app_localizations.dart';
 import 'package:prayer_times_app/presentation/home_page.dart';
 
 Future<void> main() async {
@@ -73,11 +74,7 @@ class PrayerApp extends StatelessWidget {
       title: 'أوقات الصلاة',
       locale: const Locale('ar', 'SA'),
       supportedLocales: const [Locale('ar', 'SA')],
-      localizationsDelegates: const [
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-      ],
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
       theme: ThemeData.dark().copyWith(
         scaffoldBackgroundColor: Colors.transparent,
         primaryColor: Colors.tealAccent,
@@ -89,6 +86,9 @@ class PrayerApp extends StatelessWidget {
           ),
         ),
         useMaterial3: true,
+        extensions: const <ThemeExtension<dynamic>>[
+          SalatDesignTokens.dark,
+        ],
       ),
       home: const HomePage(),
     );

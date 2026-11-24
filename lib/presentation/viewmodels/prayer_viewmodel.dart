@@ -20,9 +20,29 @@ final prayerViewModelProvider = ChangeNotifierProvider<PrayerViewModel>((ref) {
   return PrayerViewModel(locationRepo, notificationService);
 });
 
+enum LocationApplicationResult {
+  applied,
+  appliedWithNotificationWarning,
+  rejected,
+}
+
+class _PreparedLocation {
+  const _PreparedLocation({
+    required this.timeline,
+    required this.day,
+    required this.calculatedDate,
+  });
+
+  final PrayerEventTimeline timeline;
+  final PrayerDayResult day;
+  final DateTime calculatedDate;
+}
+
 class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
   final LocationRepository _locationRepo;
   final PrayerNotificationScheduler _notificationService;
+  final PrayerCalculationEngine _calculationEngine;
+  final Future<PrayerCalculationPreferences> Function() _loadSettings;
   final DateTime Function() _now;
   Timer? _timer;
   Timer? _contextTimer;
@@ -32,6 +52,7 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
   bool _isRefreshingDate = false;
   bool _isResuming = false;
   bool _isDisposed = false;
+  bool _isApplyingLocation = false;
   int _locationRequestSequence = 0;
   int _calculationSequence = 0;
 
@@ -58,18 +79,56 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
   PrayerDayResult? get dayResult => _dayResult;
   PrayerEventTimeline? get timeline => _timeline;
   PrayerEvent? get nextPrayer => _nextPrayer;
+  DateTime? get nextPrayerTime => _timeline?.nextAfter(_now())?.when;
   bool isNextEventOnDisplayedDate(PrayerEvent event) =>
       _nextPrayer == event && _nextPrayerDate == _dayResult?.date;
+  bool isEventPastOnDisplayedDate(PrayerEvent event) {
+    final instant = _dayResult?.timeFor(event);
+    return instant != null && !instant.isAfter(_now());
+  }
+
   String get calculationMethodName => _dayResult?.profile.methodName ?? '';
   String get nextPrayerName => _nextPrayerName;
   Duration get timeUntilNextPrayer => _timeUntilNextPrayer;
   String get errorMessage => _errorMessage;
+  bool get isApplyingLocation => _isApplyingLocation;
+  bool get notificationSyncPending => _needsNotificationSync;
+
+  /// Calculates one civil day with the active production inputs and engine.
+  ///
+  /// This is a read-only projection for date browsing; it does not update the
+  /// live day, countdown, timer, or notification schedule.
+  PrayerDayResult? dayResultForDate(DateTime date) {
+    final current = _dayResult;
+    if (current == null) return null;
+    return _calculationEngine.calculatePartial(
+      coordinates: current.coordinates,
+      date: DateTime.utc(date.year, date.month, date.day),
+      zoneId: current.zoneId,
+      profile: current.profile,
+    );
+  }
+
+  /// Formats the Hijri projection for a civil date in the active location zone.
+  String hijriDateForDate(DateTime date) {
+    final current = _dayResult;
+    if (current == null) return '';
+    final zone = tz.getLocation(current.zoneId);
+    final localDate = tz.TZDateTime(zone, date.year, date.month, date.day);
+    return HijriCalendar.fromDate(localDate).toFormat('dd MMMM yyyy');
+  }
 
   PrayerViewModel(
     this._locationRepo,
     this._notificationService, {
     DateTime Function()? now,
-  }) : _now = now ?? DateTime.now {
+    PrayerCalculationEngine calculationEngine =
+        const AdhanPrayerCalculationEngine(),
+    Future<PrayerCalculationPreferences> Function()? loadSettings,
+  })  : _now = now ?? DateTime.now,
+        _calculationEngine = calculationEngine,
+        _loadSettings = loadSettings ??
+            (() => PrayerCalculationSettingsRepository().load()) {
     WidgetsBinding.instance.addObserver(this);
     _startContextChecks();
     unawaited(_initialize());
@@ -131,62 +190,147 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  Future<void> selectManualLocation(String query) async {
-    _isLoading = true;
+  Future<List<LocationData>> resolveManualLocationCandidates(
+    String query,
+  ) =>
+      _locationRepo.resolveManualLocationCandidates(query);
+
+  /// Resolves a current GPS candidate without applying or persisting it.
+  Future<LocationData> resolveCurrentLocationCandidate() =>
+      _locationRepo.resolveCurrentLocation(forceFresh: true);
+
+  /// Prepares, commits, then publishes one explicitly selected candidate.
+  Future<LocationApplicationResult> applyLocationCandidate(
+    LocationData candidate,
+  ) async {
+    if (_isDisposed || _isApplyingLocation) {
+      return LocationApplicationResult.rejected;
+    }
+    _isApplyingLocation = true;
+    final requestSequence = ++_locationRequestSequence;
     _errorMessage = '';
     notifyListeners();
+
     try {
-      final location = await _locationRepo.searchManualLocation(query);
-      if (_isDisposed) return;
-      _locationRequestSequence++;
-      _usingManualLocation = true;
-      _city = location.city;
-      _countryCode = location.countryCode;
-      _zoneId = location.zoneId;
-      await _calculateAndSchedule(location.latitude, location.longitude);
+      final prepared = await _prepareLocation(candidate);
+      if (_isDisposed || requestSequence != _locationRequestSequence) {
+        return LocationApplicationResult.rejected;
+      }
+      await _locationRepo.persistAppliedLocation(candidate);
+      // Persistence is the commit boundary. Once it succeeds, publish that
+      // exact candidate even if a background read began while it was pending.
+      if (_isDisposed) return LocationApplicationResult.rejected;
+
+      _city = candidate.city;
+      _countryCode = candidate.countryCode;
+      _zoneId = candidate.zoneId;
+      _usingManualLocation = candidate.isManual;
+      _dayResult = prepared.day;
+      _timeline = prepared.timeline;
+      _prayerTimes = prepared.day.completeDay;
+      _calculatedDate = prepared.calculatedDate;
+      _isLoading = false;
+      _updateHijriDate();
+      _startTimer();
+      notifyListeners();
+
+      final notificationsSynced = await _syncNotifications();
+      if (!notificationsSynced) {
+        _errorMessage = 'تم تطبيق الموقع، لكن تعذّر تحديث تذكيرات الصلاة.';
+        notifyListeners();
+        return LocationApplicationResult.appliedWithNotificationWarning;
+      }
+      return LocationApplicationResult.applied;
     } on PrayerLocationZoneFailure {
-      if (_isDisposed) return;
-      _errorMessage =
-          'تعذّر تحديد المنطقة الزمنية لهذا الموقع. اختر موقعًا آخر.';
-      _isLoading = false;
-      notifyListeners();
-    } catch (_) {
-      if (_isDisposed) return;
-      _errorMessage =
-          'تعذّر العثور على الموقع. اكتب المدينة والدولة ثم حاول مجددًا.';
-      _isLoading = false;
-      notifyListeners();
+      if (!_isDisposed) {
+        _errorMessage = 'منطقة الموقع الزمنية غير متاحة. اختر موقعًا آخر.';
+        notifyListeners();
+      }
+      return LocationApplicationResult.rejected;
+    } on PrayerCalculationFailure catch (error) {
+      if (!_isDisposed) {
+        _errorMessage = error.code == 'unresolved_solar_day'
+            ? 'تعذّر حساب المواقيت فلكيًا في هذا التاريخ والموقع.'
+            : 'تعذّر حساب مواقيت صحيحة لهذا الموقع.';
+        notifyListeners();
+      }
+      return LocationApplicationResult.rejected;
+    } on LocationPersistenceFailure {
+      if (!_isDisposed) {
+        _errorMessage = 'تعذّر حفظ الموقع. بقي الموقع السابق قيد الاستخدام.';
+        notifyListeners();
+      }
+      return LocationApplicationResult.rejected;
+    } on LocationCandidateFailure {
+      if (!_isDisposed) {
+        _errorMessage = 'بيانات الموقع غير صالحة. اختر نتيجة أخرى.';
+        notifyListeners();
+      }
+      return LocationApplicationResult.rejected;
+    } catch (error, stack) {
+      developer.log('Location application preparation failed',
+          error: error, stackTrace: stack);
+      if (!_isDisposed) {
+        _errorMessage =
+            'تعذّر تطبيق هذا الموقع. بقي الموقع السابق قيد الاستخدام.';
+        notifyListeners();
+      }
+      return LocationApplicationResult.rejected;
+    } finally {
+      _isApplyingLocation = false;
+      if (!_isDisposed) notifyListeners();
     }
   }
 
-  Future<void> useCurrentLocation() async {
-    _isLoading = true;
-    _errorMessage = '';
-    notifyListeners();
-    try {
-      final location = await _locationRepo.fetchCurrentLocation(
-        forceFresh: true,
-      );
-      if (_isDisposed) return;
-      await _locationRepo.clearManualLocation();
-      _locationRequestSequence++;
-      _usingManualLocation = false;
-      _city = location.city;
-      _countryCode = location.countryCode;
-      _zoneId = location.zoneId;
-      await _calculateAndSchedule(location.latitude, location.longitude);
-    } on PrayerLocationZoneFailure {
-      if (_isDisposed) return;
-      _errorMessage =
-          'تعذّر تحديد المنطقة الزمنية لموقعك. يمكنك اختيار الموقع يدويًا.';
-      _isLoading = false;
-      notifyListeners();
-    } catch (_) {
-      if (_isDisposed) return;
-      _errorMessage = 'تعذّر تحديد الموقع الحالي. يمكنك اختيار الموقع يدويًا.';
-      _isLoading = false;
-      notifyListeners();
+  Future<_PreparedLocation> _prepareLocation(LocationData candidate) async {
+    if (!candidate.latitude.isFinite ||
+        !candidate.longitude.isFinite ||
+        candidate.latitude < -90 ||
+        candidate.latitude > 90 ||
+        candidate.longitude < -180 ||
+        candidate.longitude > 180 ||
+        candidate.city.trim().isEmpty) {
+      throw const LocationCandidateFailure('invalid_candidate');
     }
+    final zoneId = PrayerLocationZone.forCoordinates(
+      candidate.latitude,
+      candidate.longitude,
+    );
+    if (zoneId != candidate.zoneId) {
+      throw const LocationCandidateFailure('zone_mismatch');
+    }
+    final zone = PrayerLocationZone.fromVerifiedId(candidate.zoneId);
+    final now = _now();
+    final localNow = tz.TZDateTime.from(now, zone);
+    final coordinates = PrayerCoordinates(
+      candidate.latitude,
+      candidate.longitude,
+      countryCode: candidate.countryCode,
+    );
+    final preferences = await _loadSettings();
+    final timeline = PrayerEventTimeline.build(
+      coordinates: coordinates,
+      now: now,
+      zoneId: zone.name,
+      preferences: preferences,
+      engine: _calculationEngine,
+      futureDays: 1,
+    );
+    final calculatedDate =
+        DateTime(localNow.year, localNow.month, localNow.day);
+    final day = timeline
+        .days[DateTime.utc(localNow.year, localNow.month, localNow.day)];
+    if (day == null ||
+        day.zoneId != candidate.zoneId ||
+        day.coordinates.latitude != candidate.latitude ||
+        day.coordinates.longitude != candidate.longitude) {
+      throw StateError('Prepared prayer data does not match the candidate.');
+    }
+    return _PreparedLocation(
+      timeline: timeline,
+      day: day,
+      calculatedDate: calculatedDate,
+    );
   }
 
   Future<void> _fetchLocation({
@@ -201,13 +345,12 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
     }
 
     try {
-      final location = await _locationRepo.fetchCurrentLocation(
+      final location = await _locationRepo.resolveCurrentLocation(
         oldLat: _dayResult?.coordinates.latitude,
         oldLon: _dayResult?.coordinates.longitude,
         forceFresh: !isBackgroundCheck,
       );
       if (_isDisposed || requestSequence != _locationRequestSequence) return;
-      _usingManualLocation = false;
 
       final locationChanged = _dayResult == null ||
           location.latitude != _dayResult!.coordinates.latitude ||
@@ -217,19 +360,13 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
       if (location.city != _city ||
           locationChanged ||
           countryChanged ||
-          zoneChanged ||
-          refreshEvenIfUnchanged) {
-        _city = location.city;
-        _countryCode = location.countryCode;
-        _zoneId = location.zoneId;
+          zoneChanged) {
+        await applyLocationCandidate(location);
+      } else if (refreshEvenIfUnchanged) {
+        await _calculateAndSchedule(location.latitude, location.longitude);
+      } else if (!isBackgroundCheck) {
         _isLoading = false;
         notifyListeners();
-        if (locationChanged ||
-            countryChanged ||
-            zoneChanged ||
-            refreshEvenIfUnchanged) {
-          await _calculateAndSchedule(location.latitude, location.longitude);
-        }
       }
     } catch (e) {
       if (_isDisposed || requestSequence != _locationRequestSequence) return;
@@ -239,8 +376,7 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
         _isLoading = false;
         notifyListeners();
       } else if (!isBackgroundCheck) {
-        _city = 'حدث خطأ في تحديد الموقع';
-        _errorMessage = e.toString();
+        _errorMessage = 'تعذّر تحديد الموقع الحالي.';
         _isLoading = false;
         notifyListeners();
       }
@@ -270,12 +406,13 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
     try {
       zone = PrayerLocationZone.fromVerifiedId(_zoneId);
       localNow = tz.TZDateTime.from(now, zone);
-      final preferences = await PrayerCalculationSettingsRepository().load();
+      final preferences = await _loadSettings();
       timeline = PrayerEventTimeline.build(
         coordinates: coordinates,
         now: now,
         zoneId: zone.name,
         preferences: preferences,
+        engine: _calculationEngine,
         futureDays: 1,
       );
       day = timeline
@@ -333,19 +470,21 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
     await _syncNotifications(propagateError: propagateSyncError);
   }
 
-  Future<void> _syncNotifications({bool propagateError = false}) async {
-    if (_dayResult == null) return;
+  Future<bool> _syncNotifications({bool propagateError = false}) async {
+    if (_dayResult == null) return false;
     _lastSyncAttempt = _now();
     try {
       await _notificationService.scheduleAllNotifications(
         _dayResult!.coordinates,
       );
       _needsNotificationSync = false;
+      return true;
     } catch (error) {
       _needsNotificationSync = error is! PrayerCalculationFailure &&
           error is! PrayerLocationZoneFailure;
       developer.log('Prayer notification sync failed: $error');
       if (propagateError) rethrow;
+      return false;
     }
   }
 

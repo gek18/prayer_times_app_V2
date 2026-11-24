@@ -19,7 +19,7 @@ class _FixedLocation extends LocationRepository {
   Future<LocationData?> loadCachedLocation() async => location;
 
   @override
-  Future<LocationData> fetchCurrentLocation({
+  Future<LocationData> resolveCurrentLocation({
     double? oldLat,
     double? oldLon,
     bool forceFresh = false,
