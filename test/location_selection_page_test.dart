@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show ImageByteFormat;
 
@@ -8,16 +7,15 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:prayer_times_app/core/services/interstitial_ad_manager.dart';
 import 'package:prayer_times_app/core/theme/salat_design_tokens.dart';
 import 'package:prayer_times_app/data/repositories/location_repository.dart';
 import 'package:prayer_times_app/data/services/notification_service.dart';
 import 'package:prayer_times_app/data/services/prayer_calculation.dart';
 import 'package:prayer_times_app/l10n/app_localizations.dart';
-import 'package:prayer_times_app/presentation/daily_prayer_details_page.dart';
-import 'package:prayer_times_app/presentation/home_page.dart';
+import 'package:prayer_times_app/presentation/location_city_search_page.dart';
+import 'package:prayer_times_app/presentation/location_impact_review_page.dart';
 import 'package:prayer_times_app/presentation/location_selection_page.dart';
+import 'package:prayer_times_app/presentation/models/prayer_time_comparison.dart';
 import 'package:prayer_times_app/presentation/viewmodels/prayer_viewmodel.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest_all.dart' as timezone_data;
@@ -27,6 +25,7 @@ const _istanbul = LocationData(
   latitude: 41.0082,
   longitude: 28.9784,
   city: 'إسطنبول',
+  region: 'Istanbul',
   zoneId: 'Europe/Istanbul',
   countryCode: 'TR',
   isManual: true,
@@ -61,28 +60,33 @@ const _ankara = LocationData(
   countryCode: 'TR',
 );
 
-class _LocationTestRepository extends LocationRepository {
-  _LocationTestRepository({
-    LocationData applied = _istanbul,
-    List<LocationData> manualCandidates = const [_london, _paris],
-  })  : _applied = applied,
-        manualCandidates = List.of(manualCandidates);
+const _tokyo = LocationData(
+  latitude: 35.6762,
+  longitude: 139.6503,
+  city: 'Tokyo',
+  region: 'Tokyo',
+  zoneId: 'Asia/Tokyo',
+  countryCode: 'JP',
+);
 
-  LocationData _applied;
-  final LocationData currentCandidate = _ankara;
-  final List<LocationData> manualCandidates;
-  final List<String> manualQueries = [];
-  int currentLocationCalls = 0;
-  int backgroundLocationCalls = 0;
+class _LocationRepository extends LocationRepository {
+  _LocationRepository() : applied = _istanbul;
+
+  LocationData applied;
+  final List<LocationData> candidates = const [_london, _paris];
+  int currentResolutions = 0;
+  int candidateResolutions = 0;
   int persistCalls = 0;
-  bool failManualSearch = false;
-  bool failCurrentLocation = false;
+  bool failCurrentResolution = false;
+  bool failCandidateResolution = false;
+  bool returnEmptyCandidates = false;
+  bool failPreparationByInvalidCandidate = false;
   bool failPersistence = false;
-  Completer<List<LocationData>>? pendingManualCandidates;
+  Completer<List<LocationData>>? pendingCandidates;
   Completer<void>? pendingPersistence;
 
   @override
-  Future<LocationData?> loadCachedLocation() async => _applied;
+  Future<LocationData?> loadCachedLocation() async => applied;
 
   @override
   Future<LocationData> resolveCurrentLocation({
@@ -90,24 +94,28 @@ class _LocationTestRepository extends LocationRepository {
     double? oldLon,
     bool forceFresh = false,
   }) async {
-    if (forceFresh) {
-      currentLocationCalls++;
-      if (failCurrentLocation) throw StateError('Permission unavailable');
-      return currentCandidate;
-    }
-    backgroundLocationCalls++;
-    return _applied;
+    if (!forceFresh) return applied;
+    currentResolutions++;
+    if (failCurrentResolution) throw StateError('Permission denied');
+    return failPreparationByInvalidCandidate
+        ? const LocationData(
+            latitude: 900,
+            longitude: 900,
+            city: 'Unresolved',
+            zoneId: 'Europe/Istanbul',
+          )
+        : _ankara;
   }
 
   @override
   Future<List<LocationData>> resolveManualLocationCandidates(
-    String query,
-  ) async {
-    manualQueries.add(query);
-    if (failManualSearch) throw StateError('No geocoding match');
-    final pending = pendingManualCandidates;
-    if (pending != null) return pending.future;
-    return manualCandidates;
+      String query) async {
+    candidateResolutions++;
+    if (failCandidateResolution) throw StateError('No location matches');
+    if (returnEmptyCandidates) return const [];
+    final pending = pendingCandidates;
+    if (pending == null) return candidates;
+    return pending.future;
   }
 
   @override
@@ -117,16 +125,15 @@ class _LocationTestRepository extends LocationRepository {
       throw const LocationPersistenceFailure('injected_write_failure');
     }
     await pendingPersistence?.future;
-    await super.persistAppliedLocation(candidate);
-    _applied = candidate;
+    applied = candidate;
   }
 }
 
-class _LocationTestNotificationService extends NotificationService {
+class _NotificationService extends NotificationService {
   int permissionChecks = 0;
   int schedules = 0;
-  bool failScheduling = false;
   PrayerCoordinates? lastCoordinates;
+  bool failScheduling = false;
 
   @override
   Future<bool> requestPermissions() async {
@@ -138,30 +145,127 @@ class _LocationTestNotificationService extends NotificationService {
   Future<void> scheduleAllNotifications(PrayerCoordinates coordinates) async {
     schedules++;
     lastCoordinates = coordinates;
-    if (failScheduling) throw StateError('Notification refresh failed');
+    if (failScheduling) throw StateError('Injected notification failure');
   }
 }
 
-class _UnusedInterstitialLoader implements InterstitialAdLoader {
-  @override
-  Future<InterstitialAdHandle?> load(String adUnitId) async => null;
-}
-
-class _LocationHarness {
-  const _LocationHarness({
-    required this.container,
-    required this.manager,
+class _Harness {
+  _Harness({
     required this.repository,
     required this.notifications,
     required this.viewModel,
   });
 
-  final ProviderContainer container;
-  final InterstitialAdManager manager;
-  final _LocationTestRepository repository;
-  final _LocationTestNotificationService notifications;
+  final _LocationRepository repository;
+  final _NotificationService notifications;
   final PrayerViewModel viewModel;
 }
+
+Future<_Harness> _pumpOverview(
+  WidgetTester tester, {
+  _LocationRepository? repository,
+  _NotificationService? notifications,
+  double textScale = 1,
+  Locale locale = const Locale('ar'),
+  String mode = 'dark',
+}) async {
+  SharedPreferences.setMockInitialValues({
+    'preserve-setting': 'untouched',
+  });
+  final repo = repository ?? _LocationRepository();
+  final notifier = notifications ?? _NotificationService();
+  final viewModel = PrayerViewModel(
+    repo,
+    notifier,
+    now: () => DateTime.utc(2026, 1, 1, 12),
+    loadSettings: () async => const PrayerCalculationPreferences(),
+  );
+  await tester.pumpWidget(
+    _app(LocationSelectionPage(viewModel: viewModel),
+        locale: locale, textScale: textScale, mode: mode),
+  );
+  for (var i = 0; i < 12 && viewModel.dayResult == null; i++) {
+    await tester.pump(const Duration(milliseconds: 20));
+  }
+  expect(viewModel.dayResult, isNotNull);
+  await tester.pumpAndSettle();
+  return _Harness(
+    repository: repo,
+    notifications: notifier,
+    viewModel: viewModel,
+  );
+}
+
+Future<void> _dispose(WidgetTester tester, _Harness harness) async {
+  await tester.pumpWidget(const SizedBox.shrink());
+  harness.viewModel.dispose();
+  await tester.pump(const Duration(milliseconds: 1));
+}
+
+Future<void> _openSearch(WidgetTester tester) async {
+  final chooseCity = find.byKey(const ValueKey<String>('location-choose-city'));
+  await tester.ensureVisible(chooseCity);
+  await tester.tap(chooseCity);
+  await tester.pumpAndSettle();
+  expect(find.byType(LocationCitySearchPage), findsOneWidget);
+}
+
+Future<void> _searchAndSelect(
+    WidgetTester tester, String query, LocationData candidate) async {
+  await tester.enterText(
+    find.byKey(const ValueKey<String>('location-search-field')),
+    query,
+  );
+  await tester
+      .tap(find.byKey(const ValueKey<String>('location-find-candidates')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(_candidateKey(candidate)));
+  await tester.pump();
+}
+
+Future<void> _continue(WidgetTester tester) async {
+  await tester.ensureVisible(
+    find.byKey(const ValueKey<String>('location-continue-review')),
+  );
+  await tester.tap(
+    find.byKey(const ValueKey<String>('location-continue-review')),
+  );
+  await tester.pumpAndSettle();
+}
+
+ValueKey<String> _candidateKey(LocationData candidate) => ValueKey<String>(
+      'location-candidate-${candidate.latitude}-${candidate.longitude}',
+    );
+
+Widget _app(
+  Widget child, {
+  Locale locale = const Locale('ar'),
+  String mode = 'dark',
+  double textScale = 1,
+}) =>
+    RepaintBoundary(
+      key: const ValueKey<String>('location-capture-root'),
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        locale: locale,
+        supportedLocales: const [Locale('ar'), Locale('en')],
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        theme:
+            (mode == 'light' ? ThemeData.light() : ThemeData.dark()).copyWith(
+          extensions: <ThemeExtension<dynamic>>[
+            mode == 'light' ? SalatDesignTokens.light : SalatDesignTokens.dark,
+          ],
+        ),
+        home: Builder(
+          builder: (context) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: TextScaler.linear(textScale),
+            ),
+            child: child,
+          ),
+        ),
+      ),
+    );
 
 void main() {
   final screenshotDirectory =
@@ -169,6 +273,7 @@ void main() {
 
   setUpAll(() async {
     timezone_data.initializeTimeZones();
+    timezone.setLocalLocation(timezone.getLocation('Europe/Istanbul'));
     GoogleFonts.config.allowRuntimeFetching = false;
     if (screenshotDirectory != null && screenshotDirectory.isNotEmpty) {
       final materialIcons = FontLoader('MaterialIcons');
@@ -183,400 +288,570 @@ void main() {
     }
   });
 
-  setUp(() {
-    timezone.setLocalLocation(timezone.getLocation('Europe/Istanbul'));
-    SharedPreferences.setMockInitialValues({
-      'cached_location_snapshot_v1': 'legacy-applied-location',
-      'unrelated-setting': 'preserve-me',
-    });
+  testWidgets('overview stays concise and opening it does not request location',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    final harness = await _pumpOverview(tester);
+    final schedules = harness.notifications.schedules;
+    expect(find.text('الموقع'), findsOneWidget);
+    expect(find.text('إسطنبول'), findsOneWidget);
+    expect(find.text('طريقة الحساب'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('location-search-field')),
+        findsNothing);
+    expect(find.byKey(const ValueKey<String>('location-prayer-comparison')),
+        findsNothing);
+    expect(find.textContaining('41.0082'), findsNothing);
+    expect(harness.repository.currentResolutions, 0);
+    expect(harness.repository.persistCalls, 0);
+    expect(harness.notifications.schedules, schedules);
+    await _dispose(tester, harness);
   });
 
-  testWidgets('opening, searching and cancelling never apply a draft',
+  testWidgets('search selection remains unapplied until review confirmation',
       (tester) async {
-    final harness = await _mountHome(tester);
-    try {
-      final appliedDay = harness.viewModel.dayResult!;
-      final initialSchedules = harness.notifications.schedules;
-      final initialPreferences = await _preferenceSnapshot();
-      await _openLocationSelection(tester);
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    final harness = await _pumpOverview(tester);
+    final schedules = harness.notifications.schedules;
+    await _openSearch(tester);
+    expect(find.byKey(const ValueKey<String>('location-search-field')),
+        findsOneWidget);
+    await _searchAndSelect(tester, 'London', _london);
+    expect(find.text('لندن'), findsOneWidget);
+    expect(find.textContaining('51.5072'), findsNothing);
+    expect(harness.repository.persistCalls, 0);
+    await _continue(tester);
+    expect(find.byType(LocationImpactReviewPage), findsOneWidget);
+    expect(find.text('لن يتغير موقعك أو مواقيتك قبل التأكيد.'), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('location-prayer-comparison')),
+        findsOneWidget);
+    expect(harness.repository.persistCalls, 0);
+    expect(harness.notifications.schedules, schedules);
+    await tester.tap(find.byType(BackButtonIcon).first);
+    await tester.pumpAndSettle();
+    expect(find.byType(LocationCitySearchPage), findsOneWidget);
+    expect(find.text('لندن'), findsOneWidget);
+    expect(harness.repository.applied.city, _istanbul.city);
+    await tester.tap(find.byType(BackButtonIcon).first);
+    await tester.pumpAndSettle();
+    expect(harness.repository.applied.city, _istanbul.city);
+    expect(harness.repository.persistCalls, 0);
+    expect(harness.notifications.schedules, schedules);
+    await _dispose(tester, harness);
+  });
 
-      expect(harness.repository.currentLocationCalls, 0);
-      expect(harness.repository.manualQueries, isEmpty);
-      await tester.enterText(
-        find.byKey(const ValueKey<String>('location-search-field')),
-        'Paris, France',
-      );
-      await tester.pump();
-      expect(harness.repository.manualQueries, isEmpty);
-      expect(identical(harness.viewModel.dayResult, appliedDay), isTrue);
+  testWidgets('search loading, provider failure and empty results are distinct',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    final pendingRepository = _LocationRepository()
+      ..pendingCandidates = Completer<List<LocationData>>();
+    final pendingHarness = await _pumpOverview(
+      tester,
+      locale: const Locale('en'),
+      repository: pendingRepository,
+    );
+    await _openSearch(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('location-search-field')),
+      'London',
+    );
+    await tester.tap(find.byKey(
+      const ValueKey<String>('location-find-candidates'),
+    ));
+    await tester.pump();
+    expect(find.text('Finding locations…'), findsOneWidget);
+    expect(pendingRepository.persistCalls, 0);
+    pendingRepository.pendingCandidates!.complete(const []);
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+          'No matching locations were found. Try adding a country or region.'),
+      findsOneWidget,
+    );
+    await _dispose(tester, pendingHarness);
 
-      await tester.ensureVisible(
-        find.byKey(const ValueKey<String>('location-find-candidates')),
-      );
-      await tester.tap(
-        find.byKey(const ValueKey<String>('location-find-candidates')),
-      );
-      await tester.pumpAndSettle();
-      expect(harness.repository.manualQueries, ['Paris, France']);
-      expect(find.byKey(const ValueKey<String>('location-selected-preview')),
-          findsNothing);
-      expect(
-        tester
-            .getSemantics(find.byKey(const ValueKey<String>(
-              'location-confirm-apply',
-            )))
-            .getSemanticsData()
-            .hasAction(SemanticsAction.tap),
-        isFalse,
-      );
-      expect(identical(harness.viewModel.dayResult, appliedDay), isTrue);
-      expect(harness.notifications.schedules, initialSchedules);
-      expect(await _preferenceSnapshot(), initialPreferences);
+    tester.view.physicalSize = const Size(390, 844);
+    final failedRepository = _LocationRepository()
+      ..failCandidateResolution = true;
+    final failedHarness = await _pumpOverview(
+      tester,
+      locale: const Locale('en'),
+      repository: failedRepository,
+    );
+    await _openSearch(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('location-search-field')),
+      'London',
+    );
+    await tester.tap(find.byKey(
+      const ValueKey<String>('location-find-candidates'),
+    ));
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Could not search locations. Try adding a country or region.'),
+      findsOneWidget,
+    );
+    expect(failedRepository.persistCalls, 0);
+    await _dispose(tester, failedHarness);
 
-      final parisKey = _candidateKey(_paris);
-      await _tapCandidate(tester, parisKey);
-      expect(find.byKey(const ValueKey<String>('location-selected-preview')),
-          findsOneWidget);
-      expect(identical(harness.viewModel.dayResult, appliedDay), isTrue);
-      expect(harness.repository.persistCalls, 0);
-      expect(await _preferenceSnapshot(), initialPreferences);
-
-      await tester.ensureVisible(
-        find.byKey(const ValueKey<String>('location-cancel')),
-      );
-      await tester.tap(find.byKey(const ValueKey<String>('location-cancel')));
-      await tester.pumpAndSettle();
-      expect(find.byType(LocationSelectionPage), findsNothing);
-      expect(identical(harness.viewModel.dayResult, appliedDay), isTrue);
-      expect(harness.repository.persistCalls, 0);
-      expect(await _preferenceSnapshot(), initialPreferences);
-      expect(harness.notifications.schedules, initialSchedules);
-
-      await _openLocationSelection(tester);
-      await tester.tap(find.byKey(const ValueKey<String>('location-back')));
-      await tester.pumpAndSettle();
-      expect(find.byType(LocationSelectionPage), findsNothing);
-      expect(identical(harness.viewModel.dayResult, appliedDay), isTrue);
-      expect(await _preferenceSnapshot(), initialPreferences);
-      expect(tester.takeException(), isNull);
-    } finally {
-      await _disposeHarness(tester, harness);
-    }
+    tester.view.physicalSize = const Size(390, 844);
+    final emptyRepository = _LocationRepository()..returnEmptyCandidates = true;
+    final emptyHarness = await _pumpOverview(
+      tester,
+      locale: const Locale('en'),
+      repository: emptyRepository,
+    );
+    await _openSearch(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('location-search-field')),
+      'Nowhere',
+    );
+    await tester.tap(find.byKey(
+      const ValueKey<String>('location-find-candidates'),
+    ));
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+          'No matching locations were found. Try adding a country or region.'),
+      findsOneWidget,
+    );
+    expect(emptyRepository.persistCalls, 0);
+    await _dispose(tester, emptyHarness);
   });
 
   testWidgets(
-      'selected genuine candidate applies across Home and Daily Details',
+      'English search action resolves only and selected state is semantic',
       (tester) async {
-    final repository = _LocationTestRepository();
-    final harness = await _mountHome(tester, repository: repository);
-    try {
-      final originalDay = harness.viewModel.dayResult!;
-      final schedulesBefore = harness.notifications.schedules;
-      final preferencesBefore = await _preferenceSnapshot();
-      await _openLocationSelection(tester);
-      await _search(tester, 'Paris, France');
-
-      final parisKey = _candidateKey(_paris);
-      await _tapCandidate(tester, parisKey);
-      final selected =
-          tester.getSemantics(find.byKey(parisKey)).getSemanticsData();
-      expect(selected.flagsCollection.isSelected.toString(), 'Tristate.isTrue');
-      expect(find.text('باريس'), findsWidgets);
-      expect(repository.persistCalls, 0);
-      expect(identical(harness.viewModel.dayResult, originalDay), isTrue);
-      expect(await _preferenceSnapshot(), preferencesBefore);
-
-      await _applySelected(tester);
-
-      expect(find.byType(LocationSelectionPage), findsNothing);
-      expect(repository.persistCalls, 1);
-      expect(harness.viewModel.city, 'باريس');
-      expect(harness.viewModel.isManualLocation, isTrue);
-      expect(
-          harness.viewModel.dayResult!.coordinates.latitude, _paris.latitude);
-      expect(
-          harness.viewModel.dayResult!.coordinates.longitude, _paris.longitude);
-      expect(harness.viewModel.dayResult!.zoneId, 'Europe/Paris');
-      expect(harness.viewModel.dayResult!.profile.method,
-          PrayerMethod.muslimWorldLeague);
-      expect(harness.notifications.schedules, schedulesBefore + 1);
-      expect(
-        harness.notifications.lastCoordinates?.longitude,
-        _paris.longitude,
-      );
-      final saved = jsonDecode(
-        (await SharedPreferences.getInstance())
-            .getString('applied_location_snapshot_v1')!,
-      ) as Map<String, dynamic>;
-      expect(saved['city'], 'باريس');
-      expect(saved['longitude'], _paris.longitude);
-      expect(saved['zoneId'], 'Europe/Paris');
-
-      await tester.ensureVisible(
-        find.byKey(const ValueKey<String>('action-open-daily-details')),
-      );
-      await tester.tap(
-        find.byKey(const ValueKey<String>('action-open-daily-details')),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byType(DailyPrayerDetailsPage), findsOneWidget);
-      final fajr = harness.viewModel.dayResult!.timeFor(PrayerEvent.fajr)!;
-      expect(
-        tester
-            .widget<Text>(
-                find.byKey(const ValueKey<String>('prayer-time-الفجر')))
-            .data,
-        harness.viewModel.formatTime(fajr),
-      );
-      expect(tester.takeException(), isNull);
-    } finally {
-      await _disposeHarness(tester, harness);
-    }
-  });
-
-  testWidgets('stale search result cannot replace the current query',
-      (tester) async {
-    final repository = _LocationTestRepository()
-      ..pendingManualCandidates = Completer<List<LocationData>>();
-    final harness = await _mountHome(tester, repository: repository);
-    try {
-      await _openLocationSelection(tester);
-      await tester.enterText(
-        find.byKey(const ValueKey<String>('location-search-field')),
-        'Old query',
-      );
-      await tester.ensureVisible(
-        find.byKey(const ValueKey<String>('location-find-candidates')),
-      );
-      await tester.tap(
-        find.byKey(const ValueKey<String>('location-find-candidates')),
-      );
-      await tester.pump();
-      expect(repository.manualQueries, ['Old query']);
-
-      await tester.enterText(
-        find.byKey(const ValueKey<String>('location-search-field')),
-        'New query',
-      );
-      repository.pendingManualCandidates!.complete([_london]);
-      await tester.pumpAndSettle();
-      expect(find.byKey(_candidateKey(_london)), findsNothing);
-
-      repository.pendingManualCandidates = null;
-      await tester.ensureVisible(
-        find.byKey(const ValueKey<String>('location-find-candidates')),
-      );
-      await tester.tap(
-        find.byKey(const ValueKey<String>('location-find-candidates')),
-      );
-      await tester.pumpAndSettle();
-      expect(repository.manualQueries, ['Old query', 'New query']);
-      expect(find.byKey(_candidateKey(_london)), findsOneWidget);
-      expect(harness.viewModel.city, 'إسطنبول');
-      expect(repository.persistCalls, 0);
-    } finally {
-      await _disposeHarness(tester, harness);
-    }
-  });
-
-  testWidgets('empty and failed search states stay in the draft flow',
-      (tester) async {
-    final repository = _LocationTestRepository(manualCandidates: const []);
-    final harness = await _mountHome(tester, repository: repository);
-    try {
-      await _openLocationSelection(tester);
-      await _search(tester, 'No such place');
-      expect(find.byKey(const ValueKey<String>('location-empty-results')),
-          findsOneWidget);
-      expect(repository.persistCalls, 0);
-
-      repository.failManualSearch = true;
-      await tester.enterText(
-        find.byKey(const ValueKey<String>('location-search-field')),
-        'Provider error',
-      );
-      await tester.tap(
-        find.byKey(const ValueKey<String>('location-find-candidates')),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey<String>('location-operation-error')),
-          findsOneWidget);
-      expect(find.byKey(const ValueKey<String>('location-empty-results')),
-          findsNothing);
-      expect(repository.persistCalls, 0);
-      expect(harness.viewModel.city, 'إسطنبول');
-    } finally {
-      await _disposeHarness(tester, harness);
-    }
-  });
-
-  testWidgets('current location is previewed before explicit application',
-      (tester) async {
-    final repository = _LocationTestRepository();
-    final harness = await _mountHome(tester, repository: repository);
-    try {
-      final originalDay = harness.viewModel.dayResult!;
-      final schedulesBefore = harness.notifications.schedules;
-      final preferencesBefore = await _preferenceSnapshot();
-      await _openLocationSelection(tester);
-      expect(repository.currentLocationCalls, 0);
-
-      await tester.tap(
-        find.byKey(const ValueKey<String>('location-use-current')),
-      );
-      await tester.pumpAndSettle();
-      expect(repository.currentLocationCalls, 1);
-      expect(find.byKey(const ValueKey<String>('location-selected-preview')),
-          findsOneWidget);
-      expect(find.text('أنقرة'), findsWidgets);
-      expect(repository.persistCalls, 0);
-      expect(identical(harness.viewModel.dayResult, originalDay), isTrue);
-      expect(harness.notifications.schedules, schedulesBefore);
-      expect(await _preferenceSnapshot(), preferencesBefore);
-
-      await _applySelected(tester);
-      expect(find.byType(LocationSelectionPage), findsNothing);
-      expect(harness.viewModel.city, 'أنقرة');
-      expect(harness.viewModel.isManualLocation, isFalse);
-      expect(
-          harness.viewModel.dayResult!.coordinates.latitude, _ankara.latitude);
-      expect(repository.persistCalls, 1);
-      expect(harness.notifications.schedules, schedulesBefore + 1);
-    } finally {
-      await _disposeHarness(tester, harness);
-    }
-  });
-
-  testWidgets('current-location lookup failure does not apply or persist',
-      (tester) async {
-    final repository = _LocationTestRepository()..failCurrentLocation = true;
-    final harness = await _mountHome(tester, repository: repository);
-    try {
-      final originalDay = harness.viewModel.dayResult!;
-      final schedulesBefore = harness.notifications.schedules;
-      final preferencesBefore = await _preferenceSnapshot();
-      await _openLocationSelection(tester);
-      await tester.tap(
-        find.byKey(const ValueKey<String>('location-use-current')),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey<String>('location-operation-error')),
-          findsOneWidget);
-      expect(repository.currentLocationCalls, 1);
-      expect(repository.persistCalls, 0);
-      expect(identical(harness.viewModel.dayResult, originalDay), isTrue);
-      expect(harness.notifications.schedules, schedulesBefore);
-      expect(await _preferenceSnapshot(), preferencesBefore);
-    } finally {
-      await _disposeHarness(tester, harness);
-    }
-  });
-
-  testWidgets('persistence failure keeps old state; notification failure warns',
-      (tester) async {
-    final repository = _LocationTestRepository()..failPersistence = true;
-    final harness = await _mountHome(tester, repository: repository);
-    try {
-      final previousDay = harness.viewModel.dayResult!;
-      final schedulesBefore = harness.notifications.schedules;
-      await _openLocationSelection(tester);
-      await _search(tester, 'Paris, France');
-      await _tapCandidate(tester, _candidateKey(_paris));
-      await _applySelected(tester);
-      expect(find.byType(LocationSelectionPage), findsOneWidget);
-      expect(identical(harness.viewModel.dayResult, previousDay), isTrue);
-      expect(harness.viewModel.city, 'إسطنبول');
-      expect(harness.notifications.schedules, schedulesBefore);
-      expect(find.byKey(const ValueKey<String>('location-operation-error')),
-          findsOneWidget);
-    } finally {
-      await _disposeHarness(tester, harness);
-    }
-
-    final notifyRepository = _LocationTestRepository();
-    final notifyHarness =
-        await _mountHome(tester, repository: notifyRepository);
-    try {
-      notifyHarness.notifications.failScheduling = true;
-      await _openLocationSelection(tester);
-      await _search(tester, 'Paris, France');
-      await _tapCandidate(tester, _candidateKey(_paris));
-      await _applySelected(tester);
-      expect(find.byType(LocationSelectionPage), findsOneWidget);
-      expect(notifyHarness.viewModel.city, 'باريس');
-      expect(notifyHarness.viewModel.dayResult!.zoneId, 'Europe/Paris');
-      expect(
-        find.byKey(const ValueKey<String>('location-notification-warning')),
-        findsOneWidget,
-      );
-      expect(notifyHarness.viewModel.notificationSyncPending, isTrue);
-    } finally {
-      await _disposeHarness(tester, notifyHarness);
-    }
-  });
-
-  testWidgets('duplicate confirmation is locked during persistence',
-      (tester) async {
-    final repository = _LocationTestRepository()
-      ..pendingPersistence = Completer<void>();
-    final harness = await _mountHome(tester, repository: repository);
-    try {
-      await _openLocationSelection(tester);
-      await _search(tester, 'London, United Kingdom');
-      await _tapCandidate(tester, _candidateKey(_london));
-      await tester.ensureVisible(
-        find.byKey(const ValueKey<String>('location-confirm-apply')),
-      );
-      await tester.tap(
-        find.byKey(const ValueKey<String>('location-confirm-apply')),
-      );
-      await tester.pump();
-      expect(find.byKey(const ValueKey<String>('location-operation-progress')),
-          findsOneWidget);
-      await tester.ensureVisible(
-        find.byKey(const ValueKey<String>('location-confirm-apply')),
-      );
-      await tester.tap(
-        find.byKey(const ValueKey<String>('location-confirm-apply')),
-        warnIfMissed: false,
-      );
-      await tester.pump();
-      expect(repository.persistCalls, 1);
-      repository.pendingPersistence!.complete();
-      await tester.pumpAndSettle();
-      expect(harness.viewModel.city, 'لندن');
-      expect(repository.persistCalls, 1);
-    } finally {
-      if (repository.pendingPersistence?.isCompleted == false) {
-        repository.pendingPersistence!.complete();
-      }
-      await _disposeHarness(tester, harness);
-    }
-  });
-
-  testWidgets('screen fits phone, tablet, RTL, keyboard and 200% text',
-      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.resetPhysicalSize);
-    addTearDown(tester.view.resetDevicePixelRatio);
-    final repository = _LocationTestRepository(
-      applied: LocationData(
-        latitude: 41.0082,
-        longitude: 28.9784,
-        city: 'اسم مدينة طويل جدًا للاختبار يلتف عبر عدة أسطر دون اقتطاع',
-        zoneId: 'Europe/Istanbul',
-        countryCode: 'TR',
-        isManual: true,
-      ),
+    final semantics = tester.ensureSemantics();
+    final harness = await _pumpOverview(tester, locale: const Locale('en'));
+    await _openSearch(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey<String>('location-search-field')),
+      'London',
     );
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(harness.repository.candidateResolutions, 1);
+    expect(harness.repository.persistCalls, 0);
+    final candidate = find.byKey(_candidateKey(_london));
+    await tester.tap(candidate);
+    await tester.pump();
+    expect(
+      tester
+          .getSemantics(candidate)
+          .getSemanticsData()
+          .flagsCollection
+          .toStrings()
+          .contains('isSelected'),
+      isTrue,
+    );
+    expect(harness.repository.persistCalls, 0);
+    semantics.dispose();
+    await _dispose(tester, harness);
+  });
+
+  testWidgets('selected city survives a viewport resize', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    final harness = await _pumpOverview(tester);
+    await _openSearch(tester);
+    await _searchAndSelect(tester, 'London', _london);
+    tester.view.physicalSize = const Size(744, 1133);
+    await tester.pumpAndSettle();
+    expect(find.byKey(_candidateKey(_london)), findsOneWidget);
+    expect(
+      tester
+          .widget<InkWell>(find.descendant(
+            of: find.byKey(const ValueKey<String>('location-continue-review')),
+            matching: find.byType(InkWell),
+          ))
+          .onTap,
+      isNotNull,
+    );
+    await _dispose(tester, harness);
+  });
+
+  testWidgets('confirmation commits reviewed candidate once', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    final harness = await _pumpOverview(tester);
+    final schedules = harness.notifications.schedules;
+    await _openSearch(tester);
+    await _searchAndSelect(tester, 'Paris', _paris);
+    await _continue(tester);
+    await tester.ensureVisible(
+        find.byKey(const ValueKey<String>('location-confirm-apply')));
+    await tester
+        .tap(find.byKey(const ValueKey<String>('location-confirm-apply')));
+    await tester.pumpAndSettle();
+    expect(harness.repository.applied, same(_paris));
+    expect(harness.repository.persistCalls, 1);
+    expect(harness.viewModel.city, _paris.city);
+    expect(harness.notifications.schedules, schedules + 1);
+    expect(find.byType(LocationSelectionPage), findsOneWidget);
+    expect(find.text('باريس'), findsOneWidget);
+    await _dispose(tester, harness);
+  });
+
+  testWidgets('notification refresh failure stays visible after commit',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    final notifications = _NotificationService();
+    final harness = await _pumpOverview(
+      tester,
+      locale: const Locale('en'),
+      notifications: notifications,
+    );
+    notifications.failScheduling = true;
+    await _openSearch(tester);
+    await _searchAndSelect(tester, 'Paris', _paris);
+    await _continue(tester);
+    await tester.ensureVisible(
+      find.byKey(const ValueKey<String>('location-confirm-apply')),
+    );
+    await tester.tap(
+      find.byKey(const ValueKey<String>('location-confirm-apply')),
+    );
+    await tester.pumpAndSettle();
+    expect(harness.repository.applied, same(_paris));
+    expect(harness.viewModel.notificationSyncPending, isTrue);
+    expect(
+      find.text(
+          'Location applied, but prayer reminders could not be refreshed.'),
+      findsOneWidget,
+    );
+    await _dispose(tester, harness);
+  });
+
+  testWidgets('current-location lookup prepares review without applying',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    final harness = await _pumpOverview(tester);
+    final schedules = harness.notifications.schedules;
+    await tester
+        .tap(find.byKey(const ValueKey<String>('location-use-current')));
+    await tester.pumpAndSettle();
+    expect(harness.repository.currentResolutions, 1);
+    expect(find.byType(LocationImpactReviewPage), findsOneWidget);
+    expect(harness.repository.persistCalls, 0);
+    expect(harness.notifications.schedules, schedules);
+    await tester.tap(find.byType(BackButtonIcon).first);
+    await tester.pumpAndSettle();
+    expect(harness.repository.applied, same(_istanbul));
+    await _dispose(tester, harness);
+  });
+
+  testWidgets('current-location and preparation failures are recoverable',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    final repository = _LocationRepository()..failCurrentResolution = true;
+    final harness = await _pumpOverview(tester, repository: repository);
+    await tester
+        .tap(find.byKey(const ValueKey<String>('location-use-current')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('تعذر تحديد الموقع الحالي'), findsOneWidget);
+    expect(repository.persistCalls, 0);
+    await _dispose(tester, harness);
+
+    tester.view.physicalSize = const Size(390, 844);
+    final invalid = _LocationRepository()
+      ..failPreparationByInvalidCandidate = true;
+    final second = await _pumpOverview(tester, repository: invalid);
+    await tester
+        .tap(find.byKey(const ValueKey<String>('location-use-current')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('تعذر إعداد مقارنة موثوقة'), findsOneWidget);
+    expect(invalid.persistCalls, 0);
+    expect(second.viewModel.city, _istanbul.city);
+    await _dispose(tester, second);
+  });
+
+  testWidgets('duplicate confirmation is locked while persistence is pending',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    final repository = _LocationRepository()
+      ..pendingPersistence = Completer<void>();
+    final harness = await _pumpOverview(tester, repository: repository);
+    await _openSearch(tester);
+    await _searchAndSelect(tester, 'Paris', _paris);
+    await _continue(tester);
+    final button = find.byKey(const ValueKey<String>('location-confirm-apply'));
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pump();
+    expect(
+        tester
+            .widget<InkWell>(find.descendant(
+              of: button,
+              matching: find.byType(InkWell),
+            ))
+            .onTap,
+        isNull);
+    expect(repository.persistCalls, 1);
+    repository.pendingPersistence!.complete();
+    await tester.pumpAndSettle();
+    expect(repository.persistCalls, 1);
+    await _dispose(tester, harness);
+  });
+
+  testWidgets('changed preferences invalidate the prior preview',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    var preferences = const PrayerCalculationPreferences();
+    final repository = _LocationRepository();
+    final notifications = _NotificationService();
+    SharedPreferences.setMockInitialValues({});
     final viewModel = PrayerViewModel(
       repository,
-      _LocationTestNotificationService(),
-      now: () => DateTime.utc(2026, 6, 1, 8),
+      notifications,
+      now: () => DateTime.utc(2026, 1, 1, 12),
+      loadSettings: () async => preferences,
     );
-    await _waitForPrayerData(tester, viewModel);
+    for (var i = 0; i < 12 && viewModel.dayResult == null; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    final preview = await viewModel.prepareLocationImpact(_paris);
+    preferences = const PrayerCalculationPreferences(
+      methodOverride: PrayerMethod.karachi,
+      asrSchool: AsrSchool.hanafi,
+    );
+    final schedules = notifications.schedules;
+    final result = await viewModel.applyLocationImpact(preview);
+    expect(result.status, LocationImpactApplyStatus.reviewRequired);
+    expect(repository.persistCalls, 0);
+    expect(repository.applied, same(_istanbul));
+    expect(notifications.schedules, schedules);
+    expect(result.updatedPreview!.proposedDay.profile.method,
+        PrayerMethod.karachi);
+    expect(result.updatedPreview!.isAutomaticMethod, isFalse);
+    final confirmed =
+        await viewModel.applyLocationImpact(result.updatedPreview!);
+    expect(confirmed.status, LocationImpactApplyStatus.applied);
+    expect(viewModel.dayResult!.profile.method, PrayerMethod.karachi);
+    expect(viewModel.dayResult!.profile.asrSchool, AsrSchool.hanafi);
+    viewModel.dispose();
+    await tester.pump(const Duration(milliseconds: 1));
+  });
 
-    const sizes = <Size>[
+  testWidgets('preview uses production engine and automatic method policy',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    final harness = await _pumpOverview(tester);
+    final schedules = harness.notifications.schedules;
+    final preview = await harness.viewModel.prepareLocationImpact(_paris);
+    expect(preview.currentDay.profile.method, PrayerMethod.turkey);
+    expect(preview.proposedDay.profile.method, PrayerMethod.muslimWorldLeague);
+    expect(preview.isAutomaticMethod, isTrue);
+    expect(preview.timezonesDiffer, isTrue);
+    expect(preview.currentMethodName, isNotEmpty);
+    expect(preview.proposedMethodName, isNotEmpty);
+    final expectedCurrent =
+        const AdhanPrayerCalculationEngine().calculatePartial(
+      coordinates: preview.currentDay.coordinates,
+      date: preview.comparisonDate,
+      zoneId: preview.currentDay.zoneId,
+      profile: preview.currentDay.profile,
+    );
+    final expectedProposed =
+        const AdhanPrayerCalculationEngine().calculatePartial(
+      coordinates: preview.proposedDay.coordinates,
+      date: preview.comparisonDate,
+      zoneId: preview.proposedDay.zoneId,
+      profile: preview.proposedDay.profile,
+    );
+    for (final event in PrayerEvent.values) {
+      expect(
+        preview.currentDay.timeFor(event),
+        expectedCurrent.timeFor(event),
+      );
+      expect(
+        preview.proposedDay.timeFor(event),
+        expectedProposed.timeFor(event),
+      );
+    }
+    final comparison = PrayerTimeComparisonData.fromDays(
+      current: preview.currentDay,
+      proposed: preview.proposedDay,
+      comparisonDate: preview.comparisonDate,
+      localeName: 'ar',
+    );
+    expect(comparison.rows, hasLength(6));
+    expect(comparison.timezoneNoteRequired, isTrue);
+    expect(harness.repository.persistCalls, 0);
+    expect(harness.notifications.schedules, schedules);
+    await _dispose(tester, harness);
+  });
+
+  testWidgets('different local dates compare the same displayed civil date',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final repository = _LocationRepository();
+    final notifications = _NotificationService();
+    final viewModel = PrayerViewModel(
+      repository,
+      notifications,
+      now: () => DateTime.utc(2026, 1, 1, 16),
+      loadSettings: () async => const PrayerCalculationPreferences(),
+    );
+    for (var i = 0; i < 12 && viewModel.dayResult == null; i++) {
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(viewModel.dayResult!.date, DateTime.utc(2026, 1, 1));
+    final schedules = notifications.schedules;
+    final preview = await viewModel.prepareLocationImpact(_tokyo);
+    expect(preview.isDayBoundary, isTrue);
+    expect(preview.timezonesDiffer, isTrue);
+    expect(preview.comparisonDate, DateTime.utc(2026, 1, 1));
+    expect(preview.currentDay.date, DateTime.utc(2026, 1, 1));
+    expect(preview.proposedDay.date, DateTime.utc(2026, 1, 1));
+    expect(repository.persistCalls, 0);
+    expect(notifications.schedules, schedules);
+    viewModel.dispose();
+    await tester.pump(const Duration(milliseconds: 1));
+  });
+
+  testWidgets(
+      'comparison uses six engine events and preserves signed local time',
+      (tester) async {
+    timezone_data.initializeTimeZones();
+    final current = _comparisonDay(
+      zoneId: 'Europe/Istanbul',
+      fajr: DateTime.utc(2026, 1, 1, 2),
+      sunrise: DateTime.utc(2026, 1, 1, 3, 30),
+      dhuhr: DateTime.utc(2026, 1, 1, 9),
+      asr: DateTime.utc(2026, 1, 1, 12),
+      maghrib: DateTime.utc(2026, 1, 1, 15),
+      isha: DateTime.utc(2026, 1, 1, 17),
+    );
+    final proposed = _comparisonDay(
+      zoneId: 'Europe/London',
+      fajr: DateTime.utc(2026, 1, 1, 4, 30),
+      sunrise: DateTime.utc(2026, 1, 1, 5, 30),
+      dhuhr: DateTime.utc(2026, 1, 1, 12),
+      asr: DateTime.utc(2026, 1, 1, 14),
+      maghrib: DateTime.utc(2026, 1, 1, 17),
+      isha: DateTime.utc(2026, 1, 1, 19),
+    );
+    final data = PrayerTimeComparisonData.fromDays(
+      current: current,
+      proposed: proposed,
+      comparisonDate: DateTime.utc(2026, 1, 1),
+      localeName: 'en',
+    );
+    expect(data.rows, hasLength(6));
+    expect(data.rows[1].event, PrayerEvent.sunrise);
+    expect(data.rows[0].differenceMinutes, -30);
+    expect(data.timezoneNoteRequired, isTrue);
+  });
+
+  testWidgets(
+      'comparison does not wrap midnight differences and handles missing events',
+      (tester) async {
+    final current = _comparisonDay(
+      zoneId: 'Europe/Istanbul',
+      fajr: DateTime.utc(2026, 1, 1, 20, 55),
+      sunrise: DateTime.utc(2026, 1, 1, 3),
+      dhuhr: DateTime.utc(2026, 1, 1, 9),
+      asr: DateTime.utc(2026, 1, 1, 12),
+      maghrib: DateTime.utc(2026, 1, 1, 15),
+      isha: null,
+    );
+    final proposed = _comparisonDay(
+      zoneId: 'Europe/Istanbul',
+      fajr: DateTime.utc(2026, 1, 1, 21, 5),
+      sunrise: DateTime.utc(2026, 1, 1, 3),
+      dhuhr: DateTime.utc(2026, 1, 1, 9),
+      asr: DateTime.utc(2026, 1, 1, 12),
+      maghrib: DateTime.utc(2026, 1, 1, 15),
+      isha: DateTime.utc(2026, 1, 1, 17),
+    );
+    final data = PrayerTimeComparisonData.fromDays(
+      current: current,
+      proposed: proposed,
+      comparisonDate: DateTime.utc(2026, 1, 1),
+      localeName: 'en',
+    );
+    expect(data.rows[0].differenceMinutes, 10);
+    expect(data.rows[0].currentDayOffset, 0);
+    expect(data.rows[0].proposedDayOffset, 1);
+    expect(data.rows[5].differenceMinutes, isNull);
+    expect(data.rows[5].currentTime, isNull);
+  });
+
+  testWidgets('comparison preserves a month and year boundary day offset',
+      (tester) async {
+    final current = _comparisonDay(
+      zoneId: 'Europe/Istanbul',
+      fajr: DateTime.utc(2026, 12, 31, 20, 55),
+      sunrise: DateTime.utc(2026, 12, 31, 21, 30),
+      dhuhr: DateTime.utc(2026, 12, 31, 9),
+      asr: DateTime.utc(2026, 12, 31, 12),
+      maghrib: DateTime.utc(2026, 12, 31, 15),
+      isha: DateTime.utc(2026, 12, 31, 17),
+    );
+    final proposed = _comparisonDay(
+      zoneId: 'Europe/Istanbul',
+      fajr: DateTime.utc(2026, 12, 31, 21, 5),
+      sunrise: DateTime.utc(2026, 12, 31, 21, 30),
+      dhuhr: DateTime.utc(2026, 12, 31, 9),
+      asr: DateTime.utc(2026, 12, 31, 12),
+      maghrib: DateTime.utc(2026, 12, 31, 15),
+      isha: DateTime.utc(2026, 12, 31, 17),
+    );
+    final data = PrayerTimeComparisonData.fromDays(
+      current: current,
+      proposed: proposed,
+      comparisonDate: DateTime.utc(2026, 12, 31),
+      localeName: 'en',
+    );
+    expect(data.rows.first.differenceMinutes, 10);
+    expect(data.rows.first.currentDayOffset, 0);
+    expect(data.rows.first.proposedDayOffset, 1);
+    expect(data.dateLabel, contains('December 31, 2026'));
+  });
+
+  testWidgets('DST changes preserve the civil-clock comparison basis',
+      (tester) async {
+    final current = _comparisonDay(
+      zoneId: 'Europe/London',
+      fajr: DateTime.utc(2026, 3, 29, 0, 30),
+      sunrise: DateTime.utc(2026, 3, 29, 5),
+      dhuhr: DateTime.utc(2026, 3, 29, 12),
+      asr: DateTime.utc(2026, 3, 29, 15),
+      maghrib: DateTime.utc(2026, 3, 29, 18),
+      isha: DateTime.utc(2026, 3, 29, 20),
+    );
+    final proposed = _comparisonDay(
+      zoneId: 'Europe/London',
+      fajr: DateTime.utc(2026, 3, 29, 1, 30),
+      sunrise: DateTime.utc(2026, 3, 29, 6),
+      dhuhr: DateTime.utc(2026, 3, 29, 13),
+      asr: DateTime.utc(2026, 3, 29, 16),
+      maghrib: DateTime.utc(2026, 3, 29, 19),
+      isha: DateTime.utc(2026, 3, 29, 21),
+    );
+    final comparison = PrayerTimeComparisonData.fromDays(
+      current: current,
+      proposed: proposed,
+      comparisonDate: DateTime.utc(2026, 3, 29),
+      localeName: 'en',
+    );
+    expect(comparison.timezoneNoteRequired, isFalse);
+    expect(comparison.rows.first.differenceMinutes, 120);
+  });
+
+  testWidgets('responsive routes fit required viewports and large text',
+      (tester) async {
+    for (final size in const [
       Size(320, 568),
       Size(390, 844),
       Size(430, 932),
@@ -586,440 +861,216 @@ void main() {
       Size(1024, 1366),
       Size(1194, 834),
       Size(1366, 1024),
-    ];
-    for (final size in sizes) {
+    ]) {
       tester.view.physicalSize = size;
-      await tester.pumpWidget(_locationPageApp(viewModel));
-      await tester.pump();
-      expect(tester.takeException(), isNull, reason: 'viewport $size');
-      expect(find.byKey(const ValueKey<String>('location-applied-panel')),
-          findsOneWidget);
-      expect(find.byKey(const ValueKey<String>('location-search-field')),
-          findsOneWidget);
-      expect(find.byKey(const ValueKey<String>('location-confirm-apply')),
-          findsOneWidget);
+      tester.view.devicePixelRatio = 1;
+      final harness = await _pumpOverview(tester);
+      expect(tester.takeException(), isNull, reason: '$size overview');
+      await _openSearch(tester);
+      await _searchAndSelect(tester, 'London', _london);
+      expect(tester.takeException(), isNull, reason: '$size search');
+      await _continue(tester);
+      expect(tester.takeException(), isNull, reason: '$size review');
+      await _dispose(tester, harness);
     }
-
     tester.view.physicalSize = const Size(320, 568);
-    await tester.pumpWidget(
-      _locationPageApp(viewModel, textScale: 2, bottomInset: 260),
-    );
-    expect(tester.takeException(), isNull, reason: '200% text and keyboard');
-    await tester.ensureVisible(
-      find.byKey(const ValueKey<String>('location-confirm-apply')),
-    );
-    await tester.pump();
-    expect(tester.takeException(), isNull, reason: 'keyboard scroll action');
-    expect(
-      tester
-          .getRect(find.byKey(const ValueKey<String>('location-confirm-apply')))
-          .height,
-      greaterThanOrEqualTo(48),
-    );
-    expect(
-      Directionality.of(tester.element(find.byType(LocationSelectionPage))),
-      TextDirection.rtl,
-    );
-    viewModel.dispose();
-    await tester.pump(const Duration(milliseconds: 1));
+    final largeText = await _pumpOverview(tester, textScale: 2);
+    expect(tester.takeException(), isNull);
+    await _openSearch(tester);
+    await _searchAndSelect(tester, 'London', _london);
+    await _continue(tester);
+    expect(tester.takeException(), isNull);
+    await _dispose(tester, largeText);
   });
 
   if (screenshotDirectory == null || screenshotDirectory.isEmpty) {
-    test('Location Selection Flutter screenshots are opt-in', () {});
+    test('Flutter screenshot capture is opt-in through environment', () {});
   } else {
-    testWidgets('captures real Flutter candidate-flow screenshots',
+    testWidgets('captures location flow and token preview screenshots',
         (tester) async {
-      final repository = _LocationTestRepository();
-      final viewModel = PrayerViewModel(
-        repository,
-        _LocationTestNotificationService(),
-        now: () => DateTime.utc(2026, 6, 1, 8),
-      );
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
-      await _waitForPrayerData(tester, viewModel);
-      await tester.runAsync(
-        () => Directory(screenshotDirectory).create(recursive: true),
-      );
-
-      for (final mode in const ['dark', 'light']) {
-        await _captureLocationScreenshot(
-          tester,
-          viewModel,
-          mode: mode,
-          size: mode == 'dark' ? const Size(390, 844) : const Size(834, 1194),
-          name: 'location_${mode}_applied.png',
-          outputDirectory: screenshotDirectory,
-        );
-      }
-      await _captureLocationScreenshot(
-        tester,
-        viewModel,
-        mode: 'dark',
-        size: const Size(834, 1194),
-        name: 'location_ipad_dark_applied.png',
-        outputDirectory: screenshotDirectory,
-      );
-
-      await _captureLocationScreenshot(
-        tester,
-        viewModel,
-        mode: 'dark',
-        size: const Size(390, 844),
-        name: 'location_results.png',
-        outputDirectory: screenshotDirectory,
-        beforeCapture: (tester) async {
-          await _search(tester, 'London, United Kingdom');
-        },
-      );
-      await _captureLocationScreenshot(
-        tester,
-        viewModel,
-        mode: 'dark',
-        size: const Size(834, 1194),
-        name: 'location_ipad_results.png',
-        outputDirectory: screenshotDirectory,
-        beforeCapture: (tester) async {
-          await _search(tester, 'London, United Kingdom');
-        },
-      );
-      await _captureLocationScreenshot(
-        tester,
-        viewModel,
-        mode: 'dark',
-        size: const Size(430, 932),
-        name: 'location_selected_preview.png',
-        outputDirectory: screenshotDirectory,
-        beforeCapture: (tester) async {
-          await _search(tester, 'London, United Kingdom');
-          await tester.tap(find.byKey(_candidateKey(_london)));
-          await tester.pumpAndSettle();
-        },
-      );
-      await _captureLocationScreenshot(
-        tester,
-        viewModel,
-        mode: 'dark',
-        size: const Size(834, 1194),
-        name: 'location_ipad_selected_preview.png',
-        outputDirectory: screenshotDirectory,
-        beforeCapture: (tester) async {
-          await _search(tester, 'London, United Kingdom');
-          await tester.tap(find.byKey(_candidateKey(_london)));
-          await tester.pumpAndSettle();
-        },
-      );
-
-      final originalCandidates = repository.manualCandidates.toList();
-      repository.manualCandidates.clear();
-      await _captureLocationScreenshot(
-        tester,
-        viewModel,
-        mode: 'dark',
-        size: const Size(390, 844),
-        name: 'location_empty.png',
-        outputDirectory: screenshotDirectory,
-        beforeCapture: (tester) async {
-          await _search(tester, 'No such place');
-        },
-      );
-      await _captureLocationScreenshot(
-        tester,
-        viewModel,
-        mode: 'dark',
-        size: const Size(834, 1194),
-        name: 'location_ipad_empty.png',
-        outputDirectory: screenshotDirectory,
-        beforeCapture: (tester) async {
-          await _search(tester, 'No such place');
-        },
-      );
-      repository.manualCandidates.addAll(originalCandidates);
-
-      repository.failManualSearch = true;
-      await _captureLocationScreenshot(
-        tester,
-        viewModel,
-        mode: 'dark',
-        size: const Size(390, 844),
-        name: 'location_search_failure.png',
-        outputDirectory: screenshotDirectory,
-        beforeCapture: (tester) async {
-          await _search(tester, 'Provider error');
-        },
-      );
-      await _captureLocationScreenshot(
-        tester,
-        viewModel,
-        mode: 'dark',
-        size: const Size(834, 1194),
-        name: 'location_ipad_search_failure.png',
-        outputDirectory: screenshotDirectory,
-        beforeCapture: (tester) async {
-          await _search(tester, 'Provider error');
-        },
-      );
-      repository.failManualSearch = false;
-
-      repository.failPersistence = true;
-      await _captureLocationScreenshot(
-        tester,
-        viewModel,
-        mode: 'dark',
-        size: const Size(390, 844),
-        name: 'location_application_failure.png',
-        outputDirectory: screenshotDirectory,
-        beforeCapture: (tester) async {
-          await _search(tester, 'London, United Kingdom');
-          await _tapCandidate(tester, _candidateKey(_london));
-          await _applySelected(tester);
-        },
-      );
-      await _captureLocationScreenshot(
-        tester,
-        viewModel,
-        mode: 'dark',
-        size: const Size(834, 1194),
-        name: 'location_ipad_application_failure.png',
-        outputDirectory: screenshotDirectory,
-        beforeCapture: (tester) async {
-          await _search(tester, 'London, United Kingdom');
-          await _tapCandidate(tester, _candidateKey(_london));
-          await _applySelected(tester);
-        },
-      );
-      repository.failPersistence = false;
-
-      await _captureLocationScreenshot(
-        tester,
-        viewModel,
-        mode: 'dark',
-        size: const Size(390, 844),
-        name: 'location_current_preview.png',
-        outputDirectory: screenshotDirectory,
-        beforeCapture: (tester) async {
-          await tester.tap(
-            find.byKey(const ValueKey<String>('location-use-current')),
-          );
-          await tester.pumpAndSettle();
-        },
-      );
-      await _captureLocationScreenshot(
-        tester,
-        viewModel,
-        mode: 'dark',
-        size: const Size(834, 1194),
-        name: 'location_ipad_current_preview.png',
-        outputDirectory: screenshotDirectory,
-        beforeCapture: (tester) async {
-          await tester.tap(
-            find.byKey(const ValueKey<String>('location-use-current')),
-          );
-          await tester.pumpAndSettle();
-        },
-      );
-
-      await tester.pumpWidget(const SizedBox.shrink());
-      viewModel.dispose();
-      await tester.pump(const Duration(milliseconds: 1));
+      final output = Directory(screenshotDirectory);
+      if (!output.existsSync()) output.createSync(recursive: true);
+      await _captureOverview(tester, output,
+          mode: 'dark',
+          size: const Size(390, 844),
+          name: 'location_overview_dark.png');
+      await _captureOverview(tester, output,
+          mode: 'light',
+          size: const Size(390, 844),
+          name: 'location_overview_light.png');
+      await _captureSearch(tester, output,
+          size: const Size(320, 568),
+          selected: false,
+          name: 'city_search_results_320x568.png');
+      await _captureSearch(tester, output,
+          size: const Size(430, 932),
+          selected: true,
+          name: 'city_search_selected_430x932.png');
+      await _captureReview(tester, output,
+          candidate: _paris,
+          size: const Size(390, 844),
+          name: 'impact_review_timezone_method.png');
+      await _captureReview(tester, output,
+          candidate: _london,
+          size: const Size(834, 1194),
+          name: 'impact_review_ipad_portrait.png');
+      await _captureReview(tester, output,
+          candidate: _london,
+          size: const Size(1194, 834),
+          name: 'impact_review_ipad_landscape.png');
+      await _captureApplicationFailure(tester, output);
     });
   }
 }
 
-Future<_LocationHarness> _mountHome(
-  WidgetTester tester, {
-  _LocationTestRepository? repository,
-}) async {
-  final locationRepository = repository ?? _LocationTestRepository();
-  final notificationService = _LocationTestNotificationService();
-  final manager = InterstitialAdManager(
-    readiness: Future<bool>.value(false),
-    loader: _UnusedInterstitialLoader(),
-    adUnitId: null,
-  );
-  final container = ProviderContainer(
-    overrides: [
-      locationRepositoryProvider.overrideWithValue(locationRepository),
-      notificationServiceProvider.overrideWithValue(notificationService),
-      interstitialAdManagerProvider.overrideWithValue(manager),
-    ],
-  );
-  await tester.pumpWidget(
-    UncontrolledProviderScope(
-      container: container,
-      child: _localizedApp(const HomePage()),
-    ),
-  );
-  final viewModel = container.read(prayerViewModelProvider.notifier);
-  await _waitForPrayerData(tester, viewModel);
-  await tester.pump();
-  return _LocationHarness(
-    container: container,
-    manager: manager,
-    repository: locationRepository,
-    notifications: notificationService,
-    viewModel: viewModel,
-  );
-}
-
-Future<void> _openLocationSelection(WidgetTester tester) async {
-  await tester.ensureVisible(
-    find.byKey(const ValueKey<String>('action-select-location')),
-  );
-  await tester
-      .tap(find.byKey(const ValueKey<String>('action-select-location')));
-  await tester.pumpAndSettle();
-  expect(find.byType(LocationSelectionPage), findsOneWidget);
-}
-
-Future<void> _search(WidgetTester tester, String query) async {
-  await tester.enterText(
-    find.byKey(const ValueKey<String>('location-search-field')),
-    query,
-  );
-  await tester.ensureVisible(
-    find.byKey(const ValueKey<String>('location-find-candidates')),
-  );
-  await tester.tap(
-    find.byKey(const ValueKey<String>('location-find-candidates')),
-  );
-  await tester.pumpAndSettle();
-}
-
-Future<void> _tapCandidate(
-  WidgetTester tester,
-  ValueKey<String> candidateKey,
-) async {
-  await tester.ensureVisible(find.byKey(candidateKey));
-  await tester.tap(find.byKey(candidateKey));
-  await tester.pump();
-}
-
-Future<void> _applySelected(WidgetTester tester) async {
-  await tester.ensureVisible(
-    find.byKey(const ValueKey<String>('location-confirm-apply')),
-  );
-  await tester.tap(
-    find.byKey(const ValueKey<String>('location-confirm-apply')),
-  );
-  await tester.pumpAndSettle();
-}
-
-ValueKey<String> _candidateKey(LocationData candidate) => ValueKey<String>(
-      'location-candidate-${candidate.latitude}-${candidate.longitude}',
-    );
-
-Future<void> _disposeHarness(
-  WidgetTester tester,
-  _LocationHarness harness,
-) async {
-  await tester.pumpWidget(const SizedBox.shrink());
-  harness.container.dispose();
-  harness.manager.dispose();
-  await tester.pump(const Duration(milliseconds: 1));
-}
-
-Widget _locationPageApp(
-  PrayerViewModel viewModel, {
-  String mode = 'dark',
-  double textScale = 1,
-  double bottomInset = 0,
-}) =>
-    _localizedApp(
-      Builder(
-        builder: (context) => MediaQuery(
-          data: MediaQuery.of(context).copyWith(
-            textScaler: TextScaler.linear(textScale),
-            viewInsets: EdgeInsets.only(bottom: bottomInset),
-          ),
-          child: LocationSelectionPage(viewModel: viewModel),
+PrayerDayResult _comparisonDay({
+  required String zoneId,
+  required DateTime? fajr,
+  required DateTime? sunrise,
+  required DateTime? dhuhr,
+  required DateTime? asr,
+  required DateTime? maghrib,
+  required DateTime? isha,
+}) {
+  const coordinates = PrayerCoordinates(41, 29, countryCode: 'TR');
+  final profile = const PrayerCalculationPreferences().resolve(coordinates);
+  final instants = <PrayerEvent, DateTime?>{
+    PrayerEvent.fajr: fajr,
+    PrayerEvent.sunrise: sunrise,
+    PrayerEvent.dhuhr: dhuhr,
+    PrayerEvent.asr: asr,
+    PrayerEvent.maghrib: maghrib,
+    PrayerEvent.isha: isha,
+  };
+  return PrayerDayResult(
+    coordinates: coordinates,
+    date: DateTime.utc(2026, 1, 1),
+    zoneId: zoneId,
+    profile: profile,
+    times: {
+      for (final entry in instants.entries)
+        entry.key: PrayerTimeResult(
+          origin: entry.value == null
+              ? PrayerTimeOrigin.unavailable
+              : PrayerTimeOrigin.astronomical,
+          instant: entry.value,
         ),
-      ),
-      mode: mode,
-    );
+    },
+  );
+}
 
-Widget _localizedApp(Widget home, {String mode = 'dark'}) => MaterialApp(
-      debugShowCheckedModeBanner: false,
-      locale: const Locale('ar', 'SA'),
-      supportedLocales: const [Locale('ar', 'SA')],
-      localizationsDelegates: AppLocalizations.localizationsDelegates,
-      theme: (mode == 'light' ? ThemeData.light() : ThemeData.dark()).copyWith(
-        extensions: <ThemeExtension<dynamic>>[
-          mode == 'light' ? SalatDesignTokens.light : SalatDesignTokens.dark,
-        ],
-      ),
-      home: home,
-    );
-
-Future<void> _captureLocationScreenshot(
+Future<void> _captureOverview(
   WidgetTester tester,
-  PrayerViewModel viewModel, {
+  Directory output, {
   required String mode,
   required Size size,
   required String name,
-  required String outputDirectory,
-  Future<void> Function(WidgetTester tester)? beforeCapture,
 }) async {
-  final boundaryKey = GlobalKey();
-  tester.view.devicePixelRatio = 1;
+  final harness = await _pumpOverview(tester, mode: mode);
+  await _capture(tester, output, size: size, name: name, mode: mode);
+  await _dispose(tester, harness);
+}
+
+Future<void> _captureSearch(
+  WidgetTester tester,
+  Directory output, {
+  required Size size,
+  required bool selected,
+  required String name,
+}) async {
   tester.view.physicalSize = size;
-  await tester.pumpWidget(
-    RepaintBoundary(
-      key: boundaryKey,
-      child: _locationPageApp(viewModel, mode: mode),
-    ),
+  tester.view.devicePixelRatio = 1;
+  final harness = await _pumpOverview(tester);
+  await _openSearch(tester);
+  await tester.enterText(
+      find.byKey(const ValueKey<String>('location-search-field')), 'London');
+  await tester
+      .tap(find.byKey(const ValueKey<String>('location-find-candidates')));
+  await tester.pumpAndSettle();
+  if (selected) {
+    await tester.tap(find.byKey(_candidateKey(_london)));
+    await tester.pump();
+  }
+  await _capture(tester, output, size: size, name: name);
+  await _dispose(tester, harness);
+}
+
+Future<void> _captureReview(
+  WidgetTester tester,
+  Directory output, {
+  required LocationData candidate,
+  required Size size,
+  required String name,
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  final harness = await _pumpOverview(tester);
+  await _openSearch(tester);
+  await _searchAndSelect(tester, candidate.city, candidate);
+  await _continue(tester);
+  await _capture(tester, output, size: size, name: name);
+  await _dispose(tester, harness);
+}
+
+Future<void> _captureApplicationFailure(
+  WidgetTester tester,
+  Directory output,
+) async {
+  tester.view.physicalSize = const Size(320, 568);
+  tester.view.devicePixelRatio = 1;
+  final repository = _LocationRepository()..failPersistence = true;
+  final harness = await _pumpOverview(tester, repository: repository);
+  await _openSearch(tester);
+  await _searchAndSelect(tester, 'Paris', _paris);
+  await _continue(tester);
+  await tester.ensureVisible(
+      find.byKey(const ValueKey<String>('location-confirm-apply')));
+  await tester
+      .tap(find.byKey(const ValueKey<String>('location-confirm-apply')));
+  await tester.pumpAndSettle();
+  await _capture(
+    tester,
+    output,
+    size: const Size(320, 568),
+    name: 'impact_application_failure_320x568.png',
   );
-  await tester.pump();
-  if (beforeCapture != null) await beforeCapture(tester);
+  await _dispose(tester, harness);
+}
+
+Future<void> _capture(
+  WidgetTester tester,
+  Directory output, {
+  required Size size,
+  required String name,
+  String mode = 'dark',
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
   await tester.pumpAndSettle();
   expect(tester.takeException(), isNull, reason: name);
-  final screenContext = tester.element(find.byType(LocationSelectionPage));
-  final actualPalette =
-      Theme.of(screenContext).extension<SalatDesignTokens>()?.palette;
+  final context = tester.element(find.byType(Scaffold).first);
+  final palette = Theme.of(context).extension<SalatDesignTokens>()?.palette;
   expect(
-    actualPalette?.background,
+    palette?.background,
     mode == 'dark'
         ? SalatPalette.dark.background
         : SalatPalette.light.background,
   );
   final boundary = tester.renderObject<RenderRepaintBoundary>(
-    find.byKey(boundaryKey),
+    find.byKey(const ValueKey<String>('location-capture-root')),
   );
   final bytes = await tester.runAsync<Uint8List>(() async {
     final image = await boundary.toImage(pixelRatio: 1);
     try {
       final data = await image.toByteData(format: ImageByteFormat.png);
-      if (data == null) throw StateError('Flutter returned no PNG data.');
+      if (data == null) throw StateError('No screenshot bytes returned.');
       return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
     } finally {
       image.dispose();
     }
   });
-  expect(bytes, isNotNull, reason: name);
-  final file = File('$outputDirectory${Platform.pathSeparator}$name');
-  final written = await tester.runAsync(
-    () => file.writeAsBytes(bytes!, flush: true),
-  );
-  expect(written, isNotNull);
+  expect(bytes, isNotNull);
+  final file = File('${output.path}${Platform.pathSeparator}$name');
+  await tester.runAsync(() => file.writeAsBytes(bytes!, flush: true));
   expect(await tester.runAsync(file.length), greaterThan(8));
-}
-
-Future<Map<String, Object?>> _preferenceSnapshot() async {
-  final preferences = await SharedPreferences.getInstance();
-  return {
-    for (final key in preferences.getKeys()) key: preferences.get(key),
-  };
-}
-
-Future<void> _waitForPrayerData(
-  WidgetTester tester,
-  PrayerViewModel viewModel,
-) async {
-  await tester.pump(const Duration(milliseconds: 1));
-  for (var attempt = 0;
-      attempt < 20 && viewModel.dayResult == null;
-      attempt++) {
-    await tester.pump();
-  }
-  expect(viewModel.dayResult, isNotNull);
 }

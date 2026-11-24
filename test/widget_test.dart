@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:prayer_times_app/data/services/notification_service.dart';
+import 'package:prayer_times_app/l10n/app_localizations.dart';
 import 'package:prayer_times_app/presentation/settings/app_settings_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -22,7 +23,12 @@ void main() {
           notificationServiceProvider
               .overrideWithValue(_EnabledNotifications()),
         ],
-        child: const MaterialApp(home: AppSettingsPage()),
+        child: const MaterialApp(
+          locale: Locale('ar'),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          home: AppSettingsPage(),
+        ),
       ),
     );
     await tester.pump();

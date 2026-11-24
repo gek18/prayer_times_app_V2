@@ -7,14 +7,20 @@ import 'package:prayer_times_app/data/services/notification_service.dart';
 import 'package:prayer_times_app/data/services/prayer_background_work.dart';
 import 'package:prayer_times_app/data/repositories/prayer_calculation_settings_repository.dart';
 import 'package:prayer_times_app/data/services/prayer_calculation.dart';
+import 'package:prayer_times_app/l10n/app_localizations.dart';
+import 'package:prayer_times_app/presentation/calculation_method_labels.dart';
+import 'package:prayer_times_app/presentation/calculation_method_selection_page.dart';
+import 'package:prayer_times_app/presentation/viewmodels/prayer_viewmodel.dart';
 import 'dart:developer' as developer;
 
 class AppSettingsPage extends ConsumerStatefulWidget {
   final Future<void> Function()? onSettingsChanged;
+  final PrayerViewModel? viewModel;
 
   const AppSettingsPage({
     super.key,
     this.onSettingsChanged,
+    this.viewModel,
   });
 
   @override
@@ -43,6 +49,7 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
 
   bool _notificationsEnabled = true;
   bool _exactAlarmsAllowed = true;
+  bool _isSaving = false;
   PrayerMethod? _methodOverride;
   AsrSchool _asrSchool = AsrSchool.standard;
   LatitudeRule? _latitudeRuleOverride;
@@ -149,6 +156,7 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
   }
 
   Future<void> _saveSettings() async {
+    if (_isSaving) return;
     final offsets = <PrayerEvent, int>{};
     for (final event in PrayerEvent.values) {
       final text = _offsets[event]!.text.trim();
@@ -163,46 +171,81 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
       }
       offsets[event] = value;
     }
-    final prefs = await SharedPreferences.getInstance();
-
-    await prefs.setString(kPrayerVoiceKey, _selectedMuezzin);
-    await prefs.setBool(kPreFajrReminderEnabled, _preFajrReminder);
-    await PrayerCalculationSettingsRepository().save(
-      PrayerCalculationPreferences(
-        methodOverride: _methodOverride,
-        asrSchool: _asrSchool,
-        latitudeRuleOverride: _latitudeRuleOverride,
-        minuteOffsets: offsets,
-      ),
-    );
-
-    developer.log("💾 Settings saved!");
-
+    setState(() => _isSaving = true);
     try {
-      await widget.onSettingsChanged?.call();
-    } catch (error) {
-      developer.log('Failed to refresh notifications after settings: $error');
+      var persisted = false;
+      Future<void> persist() async {
+        final current = await PrayerCalculationSettingsRepository().load();
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(kPrayerVoiceKey, _selectedMuezzin);
+        await prefs.setBool(kPreFajrReminderEnabled, _preFajrReminder);
+        await PrayerCalculationSettingsRepository().save(
+          PrayerCalculationPreferences(
+            methodOverride: current.methodOverride,
+            asrSchool: _asrSchool,
+            latitudeRuleOverride: _latitudeRuleOverride,
+            minuteOffsets: offsets,
+          ),
+        );
+
+        persisted = true;
+      }
+
+      try {
+        final viewModel = widget.viewModel;
+        if (viewModel != null) {
+          await viewModel.runSettingsUpdate(persist);
+        } else {
+          await persist();
+          await widget.onSettingsChanged?.call();
+        }
+      } catch (error) {
+        if (!persisted) rethrow;
+        developer.log('Failed to refresh notifications after settings: $error');
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+              content: Text('تم حفظ الإعدادات، لكن تعذّر تحديث الإشعارات.')),
+        );
+        return;
+      }
+
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-            content: Text('تم حفظ الإعدادات، لكن تعذّر تحديث الإشعارات.')),
+        SnackBar(
+          content: Text(
+            'تم حفظ التعديلات بنجاح',
+            style: GoogleFonts.tajawal(
+              fontSize: 15,
+              fontWeight: FontWeight.bold,
+              color: Colors.black,
+            ),
+          ),
+          backgroundColor: Colors.white,
+        ),
       );
-      return;
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
     }
+  }
 
-    if (!mounted) return;
-
+  Future<void> _openCalculationMethodSelection() async {
+    final viewModel = widget.viewModel;
+    if (viewModel == null) return;
+    final result =
+        await Navigator.of(context).push<CalculationMethodFlowResult>(
+      MaterialPageRoute<CalculationMethodFlowResult>(
+        builder: (_) => CalculationMethodSelectionPage(viewModel: viewModel),
+      ),
+    );
+    if (!mounted || result == null) return;
+    setState(() => _methodOverride = result.methodOverride);
+    final l10n = AppLocalizations.of(context);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(
-          'تم حفظ التعديلات بنجاح',
-          style: GoogleFonts.tajawal(
-            fontSize: 15,
-            fontWeight: FontWeight.bold,
-            color: Colors.black,
-          ),
-        ),
-        backgroundColor: Colors.white,
+        content: Text(result.notificationWarning
+            ? l10n.methodReviewNotificationWarning
+            : l10n.methodSelectionApplied),
       ),
     );
   }
@@ -313,30 +356,25 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
               subtitle: const Text('الطريقة تلقائية حسب الدولة ويمكن تغييرها',
                   style: TextStyle(color: Colors.white70)),
               children: [
-                DropdownButtonFormField<PrayerMethod?>(
-                  key: ValueKey('method:${_methodOverride?.name}'),
-                  initialValue: _methodOverride,
-                  hint: const Text('تلقائي حسب الدولة'),
-                  dropdownColor: const Color(0xFF2C2C2E),
-                  decoration: const InputDecoration(labelText: 'طريقة الحساب'),
-                  items: [
-                    const DropdownMenuItem<PrayerMethod?>(
-                      value: null,
-                      child: Text('تلقائي حسب الدولة'),
-                    ),
-                    for (final method in PrayerMethod.values)
-                      DropdownMenuItem<PrayerMethod?>(
-                        value: method,
-                        child: Text(PrayerCalculationProfile(
-                          method: method,
-                          asrSchool: AsrSchool.standard,
-                          latitudeRule: LatitudeRule.middleOfNight,
-                          minuteOffsets: const {},
-                          isAutomaticMethod: false,
-                        ).methodName),
-                      ),
-                  ],
-                  onChanged: (value) => setState(() => _methodOverride = value),
+                Builder(
+                  builder: (context) {
+                    final l10n = AppLocalizations.of(context);
+                    final automatic = _methodOverride == null;
+                    final subtitle = automatic
+                        ? l10n.settingsMethodEntryAutomatic
+                        : '${l10n.settingsMethodEntryManual}: '
+                            '${calculationMethodLabel(l10n, _methodOverride!)}';
+                    return ListTile(
+                      key: const ValueKey<String>('settings-method-entry'),
+                      title: Text(l10n.calculationMethod),
+                      subtitle: Text(subtitle),
+                      trailing: const Icon(Icons.chevron_right),
+                      enabled: widget.viewModel != null && !_isSaving,
+                      onTap: widget.viewModel == null || _isSaving
+                          ? null
+                          : _openCalculationMethodSelection,
+                    );
+                  },
                 ),
                 DropdownButtonFormField<AsrSchool>(
                   key: ValueKey('asr:${_asrSchool.name}'),
@@ -512,7 +550,7 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
               width: double.infinity,
               height: 55,
               child: ElevatedButton(
-                onPressed: _saveSettings,
+                onPressed: _isSaving ? null : _saveSettings,
                 style: ElevatedButton.styleFrom(
                   backgroundColor: Colors.deepPurpleAccent,
                   shape: RoundedRectangleBorder(

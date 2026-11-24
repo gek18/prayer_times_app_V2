@@ -53,7 +53,74 @@ class PrayerCalculationSettingsRepository {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(
       key,
-      jsonEncode({
+      _encode(settings),
+    );
+  }
+
+  /// Persists and reads back one calculation-settings value before reporting
+  /// success. An uncertain store response is surfaced without claiming that
+  /// the previous preference was restored.
+  Future<void> saveVerified(PrayerCalculationPreferences settings) async {
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      await prefs.reload();
+    } catch (error) {
+      throw CalculationSettingsPersistenceFailure(
+        'preflight_read_failed',
+        error,
+      );
+    }
+
+    final previous = prefs.getString(key);
+    final encoded = _encode(settings);
+    Object? writeError;
+    try {
+      final didWrite = await prefs.setString(key, encoded);
+      if (didWrite) {
+        try {
+          await prefs.reload();
+          if (prefs.getString(key) == encoded) return;
+          if (prefs.getString(key) == previous) {
+            throw const CalculationSettingsPersistenceFailure(
+              'write_not_verified',
+            );
+          }
+        } catch (error) {
+          if (error is CalculationSettingsPersistenceFailure) rethrow;
+          writeError = error;
+        }
+      } else {
+        writeError = const CalculationSettingsPersistenceFailure('write');
+      }
+    } catch (error) {
+      if (error is CalculationSettingsPersistenceFailure &&
+          error.code == 'write_not_verified') {
+        rethrow;
+      }
+      writeError = error;
+    }
+
+    try {
+      await prefs.reload();
+      final observed = prefs.getString(key);
+      if (observed == encoded) return;
+      if (observed == previous) {
+        throw CalculationSettingsPersistenceFailure(
+          'write_not_verified',
+          writeError,
+        );
+      }
+    } catch (error) {
+      if (error is CalculationSettingsPersistenceFailure) rethrow;
+      writeError = error;
+    }
+    throw CalculationSettingsPersistenceFailure(
+      'verification_indeterminate',
+      writeError,
+    );
+  }
+
+  String _encode(PrayerCalculationPreferences settings) => jsonEncode({
         'methodOverride': settings.methodOverride?.name,
         'asrSchool': settings.asrSchool.name,
         'latitudeRuleOverride': settings.latitudeRuleOverride?.name,
@@ -61,7 +128,15 @@ class PrayerCalculationSettingsRepository {
           for (final entry in settings.minuteOffsets.entries)
             entry.key.name: entry.value,
         },
-      }),
-    );
-  }
+      });
+}
+
+class CalculationSettingsPersistenceFailure implements Exception {
+  const CalculationSettingsPersistenceFailure(this.code, [this.cause]);
+
+  final String code;
+  final Object? cause;
+
+  @override
+  String toString() => 'CalculationSettingsPersistenceFailure($code)';
 }

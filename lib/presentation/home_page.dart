@@ -60,6 +60,7 @@ class _HomePageState extends ConsumerState<HomePage> {
         MaterialPageRoute(
           builder: (context) => AppSettingsPage(
             onSettingsChanged: viewModel.refreshNotifications,
+            viewModel: viewModel,
           ),
         ),
       ),

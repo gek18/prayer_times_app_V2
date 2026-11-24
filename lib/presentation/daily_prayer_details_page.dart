@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:prayer_times_app/core/theme/salat_design_tokens.dart';
 import 'package:prayer_times_app/data/services/prayer_calculation.dart';
 import 'package:prayer_times_app/l10n/app_localizations.dart';
+import 'package:prayer_times_app/presentation/calculation_method_labels.dart';
+import 'package:prayer_times_app/presentation/calculation_method_selection_page.dart';
 import 'package:prayer_times_app/presentation/viewmodels/prayer_viewmodel.dart';
 import 'package:prayer_times_app/presentation/widgets/salat_pressable.dart';
 import 'package:prayer_times_app/presentation/widgets/solar_home_background.dart';
@@ -115,6 +117,25 @@ class _DailyPrayerDetailsPageState extends State<DailyPrayerDetailsPage> {
       _selectedDay = current;
       _calculationFailed = false;
     });
+  }
+
+  Future<void> _openCalculationMethodSelection() async {
+    final result =
+        await Navigator.of(context).push<CalculationMethodFlowResult>(
+      MaterialPageRoute<CalculationMethodFlowResult>(
+        builder: (_) =>
+            CalculationMethodSelectionPage(viewModel: widget.viewModel),
+      ),
+    );
+    if (!mounted || result == null) return;
+    final l10n = AppLocalizations.of(context);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(result.notificationWarning
+            ? l10n.methodReviewNotificationWarning
+            : l10n.methodSelectionApplied),
+      ),
+    );
   }
 
   @override
@@ -243,8 +264,15 @@ class _DailyPrayerDetailsPageState extends State<DailyPrayerDetailsPage> {
                                     ),
                                     SizedBox(height: tokens.space4),
                                     _DailyMethodCard(
-                                      methodName:
-                                          selectedDay.profile.methodName,
+                                      methodName: calculationMethodLabel(
+                                        l10n,
+                                        selectedDay.profile.method,
+                                      ),
+                                      mode:
+                                          selectedDay.profile.isAutomaticMethod
+                                              ? l10n.locationModeAutomatic
+                                              : l10n.locationModeManual,
+                                      onTap: _openCalculationMethodSelection,
                                     ),
                                     SizedBox(height: tokens.space3),
                                     _NotificationAvailabilityNote(
@@ -580,48 +608,75 @@ class _DailyStatusCard extends StatelessWidget {
 }
 
 class _DailyMethodCard extends StatelessWidget {
-  const _DailyMethodCard({required this.methodName});
+  const _DailyMethodCard({
+    required this.methodName,
+    required this.mode,
+    required this.onTap,
+  });
 
   final String methodName;
+  final String mode;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.salatTokens;
     final palette = tokens.palette;
     final l10n = AppLocalizations.of(context);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: palette.surface,
-        border: Border.all(color: palette.line),
-        borderRadius: BorderRadius.circular(tokens.radiusControl),
-      ),
-      child: Padding(
-        padding: EdgeInsetsDirectional.all(tokens.space4),
-        child: Row(
-          children: [
-            ExcludeSemantics(
-              child:
-                  Icon(Icons.calculate_outlined, color: palette.textSecondary),
-            ),
-            SizedBox(width: tokens.space3),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    l10n.calculationMethod,
-                    style: salatTextStyle(context, tokens.labelSmall).copyWith(
-                      color: palette.textSecondary,
+    return Semantics(
+      button: true,
+      label: '${l10n.calculationMethod}: $methodName, $mode',
+      onTap: onTap,
+      child: ExcludeSemantics(
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            key: const ValueKey<String>('daily-method-entry'),
+            onTap: onTap,
+            borderRadius: BorderRadius.circular(tokens.radiusControl),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: palette.surface,
+                border: Border.all(color: palette.line),
+                borderRadius: BorderRadius.circular(tokens.radiusControl),
+              ),
+              child: Padding(
+                padding: EdgeInsetsDirectional.all(tokens.space4),
+                child: Row(
+                  children: [
+                    ExcludeSemantics(
+                      child: Icon(Icons.calculate_outlined,
+                          color: palette.textSecondary),
                     ),
-                  ),
-                  Text(
-                    methodName,
-                    style: salatTextStyle(context, tokens.body),
-                  ),
-                ],
+                    SizedBox(width: tokens.space3),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            l10n.calculationMethod,
+                            style: salatTextStyle(context, tokens.labelSmall)
+                                .copyWith(color: palette.textSecondary),
+                          ),
+                          Text(
+                            methodName,
+                            style: salatTextStyle(context, tokens.body),
+                          ),
+                          Text(
+                            mode,
+                            style: salatTextStyle(context, tokens.labelSmall)
+                                .copyWith(color: palette.textSecondary),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(Icons.chevron_right,
+                        color: palette.textSecondary, size: tokens.iconSmall),
+                  ],
+                ),
               ),
             ),
-          ],
+          ),
         ),
       ),
     );

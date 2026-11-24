@@ -541,6 +541,433 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not apply this candidate. Your current in-app location and prayer data remain active.'**
   String get locationApplyFailure;
+
+  /// No description provided for @locationChooseCityTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a city'**
+  String get locationChooseCityTitle;
+
+  /// No description provided for @locationChooseDifferentCity.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a different city'**
+  String get locationChooseDifferentCity;
+
+  /// No description provided for @locationModeLabel.
+  ///
+  /// In en, this message translates to:
+  /// **'Location source'**
+  String get locationModeLabel;
+
+  /// No description provided for @locationModeManual.
+  ///
+  /// In en, this message translates to:
+  /// **'Manual selection'**
+  String get locationModeManual;
+
+  /// No description provided for @locationModeAutomatic.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic detection'**
+  String get locationModeAutomatic;
+
+  /// No description provided for @locationSearchFieldSemantics.
+  ///
+  /// In en, this message translates to:
+  /// **'Search for a city or address'**
+  String get locationSearchFieldSemantics;
+
+  /// No description provided for @locationContinue.
+  ///
+  /// In en, this message translates to:
+  /// **'Continue to review'**
+  String get locationContinue;
+
+  /// No description provided for @locationPreparingReview.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing the prayer-time comparison…'**
+  String get locationPreparingReview;
+
+  /// No description provided for @locationPreparationFailure.
+  ///
+  /// In en, this message translates to:
+  /// **'A reliable comparison could not be prepared. Your current location is unchanged.'**
+  String get locationPreparationFailure;
+
+  /// No description provided for @locationReviewTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Review location change'**
+  String get locationReviewTitle;
+
+  /// No description provided for @locationReviewCurrent.
+  ///
+  /// In en, this message translates to:
+  /// **'Current location'**
+  String get locationReviewCurrent;
+
+  /// No description provided for @locationReviewProposed.
+  ///
+  /// In en, this message translates to:
+  /// **'New location'**
+  String get locationReviewProposed;
+
+  /// No description provided for @locationMethodWillChange.
+  ///
+  /// In en, this message translates to:
+  /// **'The automatic calculation method will change'**
+  String get locationMethodWillChange;
+
+  /// No description provided for @locationMethodManualRemains.
+  ///
+  /// In en, this message translates to:
+  /// **'Your manual method will remain active'**
+  String get locationMethodManualRemains;
+
+  /// No description provided for @locationMethodUnchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'The calculation method will remain the same'**
+  String get locationMethodUnchanged;
+
+  /// No description provided for @locationComparisonHeading.
+  ///
+  /// In en, this message translates to:
+  /// **'Prayer-time comparison'**
+  String get locationComparisonHeading;
+
+  /// No description provided for @locationCompareCurrent.
+  ///
+  /// In en, this message translates to:
+  /// **'Current'**
+  String get locationCompareCurrent;
+
+  /// No description provided for @locationCompareProposed.
+  ///
+  /// In en, this message translates to:
+  /// **'New'**
+  String get locationCompareProposed;
+
+  /// No description provided for @locationCompareDifference.
+  ///
+  /// In en, this message translates to:
+  /// **'Difference'**
+  String get locationCompareDifference;
+
+  /// The same civil calendar date used for both prayer-time calculations.
+  ///
+  /// In en, this message translates to:
+  /// **'Civil date: {date}'**
+  String locationComparisonDate(String date);
+
+  /// No description provided for @locationComparisonTimezoneNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Times use each city\'s local clock on the same civil date; this is not a comparison of absolute instants.'**
+  String get locationComparisonTimezoneNote;
+
+  /// No description provided for @locationComparisonDifferentDates.
+  ///
+  /// In en, this message translates to:
+  /// **'The locations currently have different local dates. The table compares the same civil date in both.'**
+  String get locationComparisonDifferentDates;
+
+  /// No description provided for @locationReviewNoChangeUntilConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Your location and prayer times will not change before you confirm.'**
+  String get locationReviewNoChangeUntilConfirm;
+
+  /// No description provided for @locationPreviewUpdatedReviewAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'The preview changed. Review the updated comparison, then confirm again.'**
+  String get locationPreviewUpdatedReviewAgain;
+
+  /// No description provided for @locationConfirmNew.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm new location'**
+  String get locationConfirmNew;
+
+  /// No description provided for @locationDifferenceUnchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Unchanged'**
+  String get locationDifferenceUnchanged;
+
+  /// Proposed local clock time is earlier by a signed clock-time difference.
+  ///
+  /// In en, this message translates to:
+  /// **'{minutes} min earlier'**
+  String locationDifferenceEarlier(String minutes);
+
+  /// Proposed local clock time is later by a signed clock-time difference.
+  ///
+  /// In en, this message translates to:
+  /// **'{minutes} min later'**
+  String locationDifferenceLater(String minutes);
+
+  /// Civil day offset for an event that falls outside the comparison date.
+  ///
+  /// In en, this message translates to:
+  /// **'({offset} day)'**
+  String locationComparisonDayOffset(String offset);
+
+  /// Accessible summary of one prayer-time comparison row.
+  ///
+  /// In en, this message translates to:
+  /// **'{event}, current {current}, new {proposed}, {difference}'**
+  String locationComparisonRowSemantics(
+      String event, String current, String proposed, String difference);
+
+  /// No description provided for @prayerMethodTurkey.
+  ///
+  /// In en, this message translates to:
+  /// **'Presidency of Religious Affairs, Türkiye'**
+  String get prayerMethodTurkey;
+
+  /// No description provided for @prayerMethodMwl.
+  ///
+  /// In en, this message translates to:
+  /// **'Muslim World League'**
+  String get prayerMethodMwl;
+
+  /// No description provided for @prayerMethodUmmAlQura.
+  ///
+  /// In en, this message translates to:
+  /// **'Umm al-Qura University'**
+  String get prayerMethodUmmAlQura;
+
+  /// No description provided for @prayerMethodEgyptian.
+  ///
+  /// In en, this message translates to:
+  /// **'Egyptian General Authority of Survey'**
+  String get prayerMethodEgyptian;
+
+  /// No description provided for @prayerMethodKarachi.
+  ///
+  /// In en, this message translates to:
+  /// **'University of Islamic Sciences, Karachi'**
+  String get prayerMethodKarachi;
+
+  /// No description provided for @methodSelectionTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Calculation method'**
+  String get methodSelectionTitle;
+
+  /// No description provided for @methodSelectionChoicesHeading.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose a calculation method'**
+  String get methodSelectionChoicesHeading;
+
+  /// No description provided for @methodSelectionAppliedLocation.
+  ///
+  /// In en, this message translates to:
+  /// **'Applied location'**
+  String get methodSelectionAppliedLocation;
+
+  /// No description provided for @methodSelectionCurrent.
+  ///
+  /// In en, this message translates to:
+  /// **'Currently applied method'**
+  String get methodSelectionCurrent;
+
+  /// No description provided for @methodSelectionMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Selection mode'**
+  String get methodSelectionMode;
+
+  /// No description provided for @methodSelectionAutomatic.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic by region'**
+  String get methodSelectionAutomatic;
+
+  /// No description provided for @methodSelectionAutomaticDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'The existing regional policy chooses a method for the applied location.'**
+  String get methodSelectionAutomaticDescription;
+
+  /// No description provided for @methodSelectionAutomaticEffective.
+  ///
+  /// In en, this message translates to:
+  /// **'Currently resolves to {method}'**
+  String methodSelectionAutomaticEffective(String method);
+
+  /// No description provided for @methodSelectionManualDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose one of the calculation methods supported by this app.'**
+  String get methodSelectionManualDescription;
+
+  /// No description provided for @methodSelectionDraftNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Your selection is only a draft until you review and confirm its impact.'**
+  String get methodSelectionDraftNote;
+
+  /// No description provided for @methodSelectionContinue.
+  ///
+  /// In en, this message translates to:
+  /// **'Review change'**
+  String get methodSelectionContinue;
+
+  /// No description provided for @methodSelectionCancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get methodSelectionCancel;
+
+  /// No description provided for @methodSelectionLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading current calculation settings…'**
+  String get methodSelectionLoading;
+
+  /// No description provided for @methodSelectionPreparing.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing the prayer-time comparison…'**
+  String get methodSelectionPreparing;
+
+  /// No description provided for @methodSelectionLoadFailure.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the current calculation settings.'**
+  String get methodSelectionLoadFailure;
+
+  /// No description provided for @methodSelectionPrepareFailure.
+  ///
+  /// In en, this message translates to:
+  /// **'A reliable comparison could not be prepared. Nothing was changed.'**
+  String get methodSelectionPrepareFailure;
+
+  /// No description provided for @methodReviewTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Review calculation method'**
+  String get methodReviewTitle;
+
+  /// No description provided for @methodReviewCurrent.
+  ///
+  /// In en, this message translates to:
+  /// **'Current method'**
+  String get methodReviewCurrent;
+
+  /// No description provided for @methodReviewProposed.
+  ///
+  /// In en, this message translates to:
+  /// **'Proposed method'**
+  String get methodReviewProposed;
+
+  /// No description provided for @methodReviewCurrentMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Current mode'**
+  String get methodReviewCurrentMode;
+
+  /// No description provided for @methodReviewProposedMode.
+  ///
+  /// In en, this message translates to:
+  /// **'Proposed mode'**
+  String get methodReviewProposedMode;
+
+  /// No description provided for @methodReviewComparisonHeading.
+  ///
+  /// In en, this message translates to:
+  /// **'Prayer-time impact for {date}'**
+  String methodReviewComparisonHeading(String date);
+
+  /// No description provided for @methodReviewTimesUnchanged.
+  ///
+  /// In en, this message translates to:
+  /// **'Prayer times for this date are unchanged. The selection mode will still change.'**
+  String get methodReviewTimesUnchanged;
+
+  /// No description provided for @methodReviewAutomaticToManual.
+  ///
+  /// In en, this message translates to:
+  /// **'After confirmation, this method stays selected when your location changes.'**
+  String get methodReviewAutomaticToManual;
+
+  /// No description provided for @methodReviewManualToAutomatic.
+  ///
+  /// In en, this message translates to:
+  /// **'After confirmation, the existing regional policy will choose the method when your location changes.'**
+  String get methodReviewManualToAutomatic;
+
+  /// No description provided for @methodReviewNoChangeUntilConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Your method, prayer times, and reminders stay unchanged until you confirm.'**
+  String get methodReviewNoChangeUntilConfirm;
+
+  /// No description provided for @methodReviewUpdated.
+  ///
+  /// In en, this message translates to:
+  /// **'The calculation context changed. Review this updated comparison before confirming.'**
+  String get methodReviewUpdated;
+
+  /// No description provided for @methodReviewConfirm.
+  ///
+  /// In en, this message translates to:
+  /// **'Confirm method'**
+  String get methodReviewConfirm;
+
+  /// No description provided for @methodReviewCancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get methodReviewCancel;
+
+  /// No description provided for @methodReviewApplying.
+  ///
+  /// In en, this message translates to:
+  /// **'Applying the confirmed calculation method…'**
+  String get methodReviewApplying;
+
+  /// No description provided for @methodReviewApplyRejected.
+  ///
+  /// In en, this message translates to:
+  /// **'The method could not be applied. Your current selection remains active.'**
+  String get methodReviewApplyRejected;
+
+  /// No description provided for @methodReviewPersistenceIndeterminate.
+  ///
+  /// In en, this message translates to:
+  /// **'The storage result could not be verified. Check the selected method before trying again.'**
+  String get methodReviewPersistenceIndeterminate;
+
+  /// No description provided for @methodReviewNotificationWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'The method was applied, but prayer reminders could not be refreshed.'**
+  String get methodReviewNotificationWarning;
+
+  /// No description provided for @methodSelectionApplied.
+  ///
+  /// In en, this message translates to:
+  /// **'Calculation method updated.'**
+  String get methodSelectionApplied;
+
+  /// No description provided for @settingsMethodEntryAutomatic.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic selection'**
+  String get settingsMethodEntryAutomatic;
+
+  /// No description provided for @settingsMethodEntryManual.
+  ///
+  /// In en, this message translates to:
+  /// **'Manual selection'**
+  String get settingsMethodEntryManual;
 }
 
 class _AppLocalizationsDelegate

@@ -132,7 +132,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get remaining => 'متبقي';
 
   @override
-  String get locationScreenTitle => 'اختيار الموقع';
+  String get locationScreenTitle => 'الموقع';
 
   @override
   String get locationAppliedLabel => 'الموقع المطبق';
@@ -256,4 +256,249 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get locationApplyFailure =>
       'تعذر تطبيق هذا الموقع. بقي الموقع الحالي ومواقيت الصلاة قيد الاستخدام.';
+
+  @override
+  String get locationChooseCityTitle => 'اختر مدينة';
+
+  @override
+  String get locationChooseDifferentCity => 'اختر مدينة مختلفة';
+
+  @override
+  String get locationModeLabel => 'مصدر الموقع';
+
+  @override
+  String get locationModeManual => 'اختيار يدوي';
+
+  @override
+  String get locationModeAutomatic => 'تحديد تلقائي';
+
+  @override
+  String get locationSearchFieldSemantics => 'ابحث عن مدينة أو عنوان';
+
+  @override
+  String get locationContinue => 'متابعة إلى المراجعة';
+
+  @override
+  String get locationPreparingReview => 'جارٍ إعداد مقارنة المواقيت…';
+
+  @override
+  String get locationPreparationFailure =>
+      'تعذر إعداد مقارنة موثوقة لهذا الموقع. لم يتغير موقعك الحالي.';
+
+  @override
+  String get locationReviewTitle => 'مراجعة تغيير الموقع';
+
+  @override
+  String get locationReviewCurrent => 'الموقع الحالي';
+
+  @override
+  String get locationReviewProposed => 'الموقع الجديد';
+
+  @override
+  String get locationMethodWillChange => 'ستتغير طريقة الحساب تلقائيًا';
+
+  @override
+  String get locationMethodManualRemains => 'سيبقى اختيارك اليدوي فعالًا';
+
+  @override
+  String get locationMethodUnchanged => 'لن تتغير طريقة الحساب';
+
+  @override
+  String get locationComparisonHeading => 'مقارنة المواقيت';
+
+  @override
+  String get locationCompareCurrent => 'الحالي';
+
+  @override
+  String get locationCompareProposed => 'الجديد';
+
+  @override
+  String get locationCompareDifference => 'الفرق';
+
+  @override
+  String locationComparisonDate(String date) {
+    return 'التاريخ المدني: $date';
+  }
+
+  @override
+  String get locationComparisonTimezoneNote =>
+      'تعرض المقارنة الساعة المحلية لكل مدينة في التاريخ المدني نفسه؛ ولا تعبّر عن فرق بين اللحظات الفعلية.';
+
+  @override
+  String get locationComparisonDifferentDates =>
+      'يختلف التاريخ المحلي اليوم بين الموقعين. يعرض الجدول التاريخ المدني نفسه في كليهما.';
+
+  @override
+  String get locationReviewNoChangeUntilConfirm =>
+      'لن يتغير موقعك أو مواقيتك قبل التأكيد.';
+
+  @override
+  String get locationPreviewUpdatedReviewAgain =>
+      'تغيرت بيانات المعاينة. راجع المقارنة المحدثة ثم أكد مرة أخرى.';
+
+  @override
+  String get locationConfirmNew => 'تأكيد الموقع الجديد';
+
+  @override
+  String get locationDifferenceUnchanged => 'دون تغيير';
+
+  @override
+  String locationDifferenceEarlier(String minutes) {
+    return 'أبكر بـ $minutes د';
+  }
+
+  @override
+  String locationDifferenceLater(String minutes) {
+    return 'متأخر بـ $minutes د';
+  }
+
+  @override
+  String locationComparisonDayOffset(String offset) {
+    return '($offset يوم)';
+  }
+
+  @override
+  String locationComparisonRowSemantics(
+      String event, String current, String proposed, String difference) {
+    return '$event، الحالي $current، الجديد $proposed، $difference';
+  }
+
+  @override
+  String get prayerMethodTurkey => 'رئاسة الشؤون الدينية التركية';
+
+  @override
+  String get prayerMethodMwl => 'رابطة العالم الإسلامي';
+
+  @override
+  String get prayerMethodUmmAlQura => 'أم القرى';
+
+  @override
+  String get prayerMethodEgyptian => 'الهيئة المصرية العامة للمساحة';
+
+  @override
+  String get prayerMethodKarachi => 'جامعة العلوم الإسلامية بكراتشي';
+
+  @override
+  String get methodSelectionTitle => 'طريقة الحساب';
+
+  @override
+  String get methodSelectionChoicesHeading => 'اختر طريقة الحساب';
+
+  @override
+  String get methodSelectionAppliedLocation => 'الموقع المطبق';
+
+  @override
+  String get methodSelectionCurrent => 'طريقة الحساب المطبقة حاليًا';
+
+  @override
+  String get methodSelectionMode => 'نمط الاختيار';
+
+  @override
+  String get methodSelectionAutomatic => 'تلقائي حسب المنطقة';
+
+  @override
+  String get methodSelectionAutomaticDescription =>
+      'تختار السياسة الإقليمية الحالية طريقة الحساب لهذا الموقع.';
+
+  @override
+  String methodSelectionAutomaticEffective(String method) {
+    return 'الطريقة الحالية: $method';
+  }
+
+  @override
+  String get methodSelectionManualDescription =>
+      'اختر إحدى طرق الحساب التي يدعمها التطبيق.';
+
+  @override
+  String get methodSelectionDraftNote =>
+      'اختيارك مسودة فقط حتى تراجع أثره وتؤكده.';
+
+  @override
+  String get methodSelectionContinue => 'مراجعة التغيير';
+
+  @override
+  String get methodSelectionCancel => 'إلغاء';
+
+  @override
+  String get methodSelectionLoading => 'جارٍ تحميل إعدادات الحساب الحالية…';
+
+  @override
+  String get methodSelectionPreparing => 'جارٍ إعداد مقارنة مواقيت الصلاة…';
+
+  @override
+  String get methodSelectionLoadFailure => 'تعذر تحميل إعدادات الحساب الحالية.';
+
+  @override
+  String get methodSelectionPrepareFailure =>
+      'تعذر إعداد مقارنة موثوقة. لم يتغير شيء.';
+
+  @override
+  String get methodReviewTitle => 'مراجعة طريقة الحساب';
+
+  @override
+  String get methodReviewCurrent => 'الطريقة الحالية';
+
+  @override
+  String get methodReviewProposed => 'الطريقة المقترحة';
+
+  @override
+  String get methodReviewCurrentMode => 'النمط الحالي';
+
+  @override
+  String get methodReviewProposedMode => 'النمط المقترح';
+
+  @override
+  String methodReviewComparisonHeading(String date) {
+    return 'أثر مواقيت الصلاة في $date';
+  }
+
+  @override
+  String get methodReviewTimesUnchanged =>
+      'لن تتغير مواقيت هذا التاريخ، لكن نمط الاختيار سيتغير.';
+
+  @override
+  String get methodReviewAutomaticToManual =>
+      'بعد التأكيد، ستبقى هذه الطريقة محددة عند تغيير موقعك.';
+
+  @override
+  String get methodReviewManualToAutomatic =>
+      'بعد التأكيد، ستختار السياسة الإقليمية الحالية الطريقة عند تغيير موقعك.';
+
+  @override
+  String get methodReviewNoChangeUntilConfirm =>
+      'لن تتغير الطريقة أو المواقيت أو التذكيرات قبل التأكيد.';
+
+  @override
+  String get methodReviewUpdated =>
+      'تغير سياق الحساب. راجع هذه المقارنة المحدثة قبل التأكيد.';
+
+  @override
+  String get methodReviewConfirm => 'تأكيد الطريقة';
+
+  @override
+  String get methodReviewCancel => 'إلغاء';
+
+  @override
+  String get methodReviewApplying => 'جارٍ تطبيق طريقة الحساب المؤكدة…';
+
+  @override
+  String get methodReviewApplyRejected =>
+      'تعذر تطبيق الطريقة. بقي الاختيار الحالي فعالًا.';
+
+  @override
+  String get methodReviewPersistenceIndeterminate =>
+      'تعذر التحقق من نتيجة الحفظ. تحقق من الطريقة المحددة قبل المحاولة مرة أخرى.';
+
+  @override
+  String get methodReviewNotificationWarning =>
+      'تم تطبيق الطريقة، لكن تعذر تحديث تذكيرات الصلاة.';
+
+  @override
+  String get methodSelectionApplied => 'تم تحديث طريقة الحساب.';
+
+  @override
+  String get settingsMethodEntryAutomatic => 'اختيار تلقائي';
+
+  @override
+  String get settingsMethodEntryManual => 'اختيار يدوي';
 }
