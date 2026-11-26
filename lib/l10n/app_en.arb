@@ -287,5 +287,79 @@
   "methodReviewNotificationWarning": "The method was applied, but prayer reminders could not be refreshed.",
   "methodSelectionApplied": "Calculation method updated.",
   "settingsMethodEntryAutomatic": "Automatic selection",
-  "settingsMethodEntryManual": "Manual selection"
+  "settingsMethodEntryManual": "Manual selection",
+  "settingsTitle": "Prayer settings",
+  "settingsLocationCalculation": "Location and prayer calculation",
+  "settingsLocation": "Location",
+  "settingsVoiceYasir": "Yasir Al-Dosari",
+  "settingsVoiceNasser": "Nasser Al-Qatami",
+  "settingsVoiceMishary": "Mishary Al-Afasy",
+  "settingsVoiceAbdulBasit": "Abdul Basit Abdus Samad",
+  "settingsVoiceHaram": "Adhan from Al-Haram",
+  "settingsPermissionsTitle": "⚠️ Permissions required",
+  "settingsPermissionsBothBody": "Notifications and exact alarms are disabled.\nPlease enable them in device settings.",
+  "settingsPermissionsNotificationsBody": "Notifications are disabled.\nPlease enable them in device settings.",
+  "settingsPermissionsExactBody": "Exact alarms are disabled.\nNotifications may be delayed.",
+  "settingsOkay": "OK",
+  "settingsOffsetValidation": "Minute adjustments must be between −180 and 180.",
+  "settingsSavedNotificationWarning": "Settings were saved, but notifications could not be refreshed.",
+  "settingsSaved": "Changes saved successfully.",
+  "settingsDebugNotificationScheduled": "The test notification will arrive in 15 seconds.",
+  "settingsDebugNotificationFailed": "Could not schedule the test notification.",
+  "settingsDebugRefreshCompleted": "Background refresh diagnostic completed.",
+  "settingsDebugRefreshFailed": "Background refresh diagnostic failed.",
+  "settingsDebugWorkerScheduled": "A one-time WorkManager diagnostic task was queued.",
+  "settingsDebugWorkerFailed": "Could not queue the WorkManager diagnostic task.",
+  "settingsNotificationsAndAlarmsDisabled": "Notifications and exact alarms are disabled",
+  "settingsNotificationsDisabled": "Notifications are disabled",
+  "settingsExactAlarmsDisabled": "Exact alarms are disabled",
+  "settingsAdvancedCalculation": "Advanced calculation settings",
+  "settingsCalculationHelp": "The method is selected automatically by country and can be changed.",
+  "settingsAsr": "Asr calculation",
+  "settingsAsrStandard": "Standard (majority of schools)",
+  "settingsAsrHanafi": "Hanafi",
+  "settingsAutomatic": "Automatic",
+  "settingsHighLatitude": "High-latitude rule",
+  "settingsMiddleOfNight": "Middle of the night",
+  "settingsSeventhOfNight": "One seventh of the night",
+  "settingsTwilightAngle": "Twilight angle",
+  "settingsOffsets": "Prayer-time adjustments in minutes (optional)",
+  "settingsAdhanVoice": "Adhan voice",
+  "settingsDebugNotification": "Test adhan notification (Debug only)",
+  "settingsDebugRefresh": "Diagnose background refresh (Debug only)",
+  "settingsDebugWorker": "Test WorkManager worker (one time)",
+  "settingsReminders": "Reminders",
+  "settingsPreFajr": "Pre-Fajr reminder",
+  "settingsPreFajrDescription": "Send a reminder 10 minutes before the Fajr adhan",
+  "settingsSave": "Save changes",
+  "settingsApplicationName": "Prayer Times",
+  "settingsLicenses": "Licenses and timezone data source",
+  "settingsMethodSummary": "{mode}: {method}",
+  "@settingsMethodSummary": {
+    "description": "Calculation method summary in Settings.",
+    "placeholders": {
+      "mode": {
+        "type": "String"
+      },
+      "method": {
+        "type": "String"
+      }
+    }
+  },
+
+  "settingsAdjustmentsTitle": "Prayer-time adjustments",
+  "settingsAdjustmentsCount": "Adjusted times: {count}",
+  "settingsAdhanNotifications": "Adhan and notifications",
+  "settingsAbout": "About",
+  "settingsDiagnostics": "Diagnostics",
+  "settingsDraftHelp": "Calculation options, voice and reminder edits apply when you save. Location and calculation method have separate confirmation.",
+  "settingsOffsetsDraftHelp": "Adjustments are in minutes from −180 to 180. Leave a field empty to remove its adjustment. Return to Settings to save your draft.",
+  "@settingsAdjustmentsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
+
 }

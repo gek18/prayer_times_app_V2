@@ -159,5 +159,79 @@
   "methodReviewNotificationWarning": "تم تطبيق الطريقة، لكن تعذر تحديث تذكيرات الصلاة.",
   "methodSelectionApplied": "تم تحديث طريقة الحساب.",
   "settingsMethodEntryAutomatic": "اختيار تلقائي",
-  "settingsMethodEntryManual": "اختيار يدوي"
+  "settingsMethodEntryManual": "اختيار يدوي",
+  "settingsTitle": "إعدادات الصلاة",
+  "settingsLocationCalculation": "الموقع وحساب الصلاة",
+  "settingsLocation": "الموقع",
+  "settingsVoiceYasir": "ياسر الدوسري",
+  "settingsVoiceNasser": "ناصر القطامي",
+  "settingsVoiceMishary": "مشاري العفاسي",
+  "settingsVoiceAbdulBasit": "عبد الباسط عبد الصمد",
+  "settingsVoiceHaram": "أذان الحرم",
+  "settingsPermissionsTitle": "⚠️ الصلاحيات مطلوبة",
+  "settingsPermissionsBothBody": "الإشعارات والجدولة الدقيقة معطلتان.\nيرجى تفعيلهما من إعدادات الجهاز.",
+  "settingsPermissionsNotificationsBody": "الإشعارات معطلة.\nيرجى تفعيلها من إعدادات الجهاز.",
+  "settingsPermissionsExactBody": "الجدولة الدقيقة (Exact Alarm) غير مفعلة.\nقد تتأخر الإشعارات.",
+  "settingsOkay": "حسناً",
+  "settingsOffsetValidation": "تعديل الدقائق يجب أن يكون بين −180 و180",
+  "settingsSavedNotificationWarning": "تم حفظ الإعدادات، لكن تعذّر تحديث الإشعارات.",
+  "settingsSaved": "تم حفظ التعديلات بنجاح",
+  "settingsDebugNotificationScheduled": "سيصل إشعار الاختبار خلال 15 ثانية",
+  "settingsDebugNotificationFailed": "تعذّر جدولة إشعار الاختبار",
+  "settingsDebugRefreshCompleted": "اكتمل تشخيص تحديث الخلفية",
+  "settingsDebugRefreshFailed": "تعذّر تشخيص تحديث الخلفية",
+  "settingsDebugWorkerScheduled": "تمت إضافة مهمة WorkManager التشخيصية مرة واحدة",
+  "settingsDebugWorkerFailed": "تعذّر إضافة مهمة WorkManager التشخيصية",
+  "settingsNotificationsAndAlarmsDisabled": "الإشعارات والجدولة الدقيقة معطلتان",
+  "settingsNotificationsDisabled": "الإشعارات معطلة",
+  "settingsExactAlarmsDisabled": "الجدولة الدقيقة غير مفعلة",
+  "settingsAdvancedCalculation": "إعدادات الحساب المتقدمة",
+  "settingsCalculationHelp": "الطريقة تلقائية حسب الدولة ويمكن تغييرها",
+  "settingsAsr": "حساب العصر",
+  "settingsAsrStandard": "الجمهور",
+  "settingsAsrHanafi": "الحنفي",
+  "settingsAutomatic": "تلقائي",
+  "settingsHighLatitude": "قاعدة خطوط العرض المرتفعة",
+  "settingsMiddleOfNight": "منتصف الليل",
+  "settingsSeventhOfNight": "سُبع الليل",
+  "settingsTwilightAngle": "زاوية الشفق",
+  "settingsOffsets": "تعديل دقائق كل صلاة (اختياري)",
+  "settingsAdhanVoice": "اختيار المؤذن",
+  "settingsDebugNotification": "اختبار إشعار الأذان (Debug فقط)",
+  "settingsDebugRefresh": "تشخيص تحديث الخلفية (Debug فقط)",
+  "settingsDebugWorker": "اختبار عامل WorkManager (مرة واحدة)",
+  "settingsReminders": "التذكيرات",
+  "settingsPreFajr": "تذكير قبل الفجر",
+  "settingsPreFajrDescription": "إرسال تذكير قبل أذان الفجر بـ 10 دقائق",
+  "settingsSave": "حفظ التعديلات",
+  "settingsApplicationName": "أوقات الصلاة",
+  "settingsLicenses": "التراخيص ومصدر المناطق الزمنية",
+  "settingsMethodSummary": "{mode}: {method}",
+  "@settingsMethodSummary": {
+    "description": "Calculation method summary in Settings.",
+    "placeholders": {
+      "mode": {
+        "type": "String"
+      },
+      "method": {
+        "type": "String"
+      }
+    }
+  },
+
+  "settingsAdjustmentsTitle": "تعديلات المواقيت",
+  "settingsAdjustmentsCount": "مواقيت معدّلة: {count}",
+  "settingsAdhanNotifications": "الأذان والإشعارات",
+  "settingsAbout": "حول التطبيق",
+  "settingsDiagnostics": "أدوات التشخيص",
+  "settingsDraftHelp": "تُطبّق خيارات الحساب والصوت والتذكير عند حفظ التعديلات. للموقع وطريقة الحساب تأكيد مستقل.",
+  "settingsOffsetsDraftHelp": "التعديلات بالدقائق من −180 إلى 180. اترك الحقل فارغًا لإزالة التعديل. ارجع إلى الإعدادات لحفظ المسودة.",
+  "@settingsAdjustmentsCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  }
+
 }

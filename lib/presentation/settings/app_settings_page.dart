@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
-import 'package:google_fonts/google_fonts.dart';
+import 'settings_widgets.dart';
+import 'package:prayer_times_app/presentation/widgets/location_flow_widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:prayer_times_app/data/services/notification_service.dart';
@@ -11,6 +12,8 @@ import 'package:prayer_times_app/l10n/app_localizations.dart';
 import 'package:prayer_times_app/presentation/calculation_method_labels.dart';
 import 'package:prayer_times_app/presentation/calculation_method_selection_page.dart';
 import 'package:prayer_times_app/presentation/viewmodels/prayer_viewmodel.dart';
+import 'package:prayer_times_app/presentation/location_selection_page.dart';
+import 'package:prayer_times_app/core/theme/salat_design_tokens.dart';
 import 'dart:developer' as developer;
 
 class AppSettingsPage extends ConsumerStatefulWidget {
@@ -36,13 +39,15 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
     'mekkah.mp3',
   ];
 
-  final List<String> muezzinNames = [
-    'ياسر الدوسري',
-    'ناصر القطامي',
-    'مشاري العفاسي',
-    'عبد الباسط عبد الصمد',
-    'أذان الحرم',
-  ];
+  AppLocalizations get _l10n => AppLocalizations.of(context);
+
+  List<String> get muezzinNames => [
+        _l10n.settingsVoiceYasir,
+        _l10n.settingsVoiceNasser,
+        _l10n.settingsVoiceMishary,
+        _l10n.settingsVoiceAbdulBasit,
+        _l10n.settingsVoiceHaram,
+      ];
 
   String _selectedMuezzin = 'mishary.mp3';
   bool _preFajrReminder = true;
@@ -50,6 +55,7 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
   bool _notificationsEnabled = true;
   bool _exactAlarmsAllowed = true;
   bool _isSaving = false;
+  bool _loading = true;
   PrayerMethod? _methodOverride;
   AsrSchool _asrSchool = AsrSchool.standard;
   LatitudeRule? _latitudeRuleOverride;
@@ -62,12 +68,14 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
     for (final controller in _offsets.values) {
       controller.dispose();
     }
+    widget.viewModel?.removeListener(_appliedStateChanged);
     super.dispose();
   }
 
   @override
   void initState() {
     super.initState();
+    widget.viewModel?.addListener(_appliedStateChanged);
     _loadSettings();
     _checkPermissions();
   }
@@ -94,43 +102,36 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
     }
   }
 
-  void _showPermissionDialog({
-    required bool notifEnabled,
-    required bool exactAllowed,
-  }) {
-    showDialog(
-      context: context,
-      builder: (_) => AlertDialog(
-        backgroundColor: const Color(0xFF2C2C2E),
-        title: Text(
-          '⚠️ الصلاحيات مطلوبة',
-          style: GoogleFonts.tajawal(
-            color: Colors.white,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        content: Text(
-          !notifEnabled && !exactAllowed
-              ? 'الإشعارات والجدولة الدقيقة معطلتان.\nيرجى تفعليهما من إعدادات الجهاز.'
-              : !notifEnabled
-                  ? 'الإشعارات معطلة.\nيرجى تفعيلها من إعدادات الجهاز.'
-                  : 'الجدولة الدقيقة (Exact Alarm) غير مفعلة.\nقد تتأخر الإشعارات.',
-          style: GoogleFonts.tajawal(color: Colors.white70),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: Text(
-              'حسناً',
-              style: GoogleFonts.tajawal(
-                color: Colors.deepPurpleAccent,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
+  void _appliedStateChanged() {
+    if (mounted) setState(() {});
+  }
+
+  void _showPermissionDialog(
+      {required bool notifEnabled, required bool exactAllowed}) {
+    final tokens = context.salatTokens;
+    showDialog<void>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+              backgroundColor: tokens.palette.surface,
+              shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(tokens.radiusHero)),
+              title:
+                  Text(_l10n.settingsPermissionsTitle, style: tokens.pageTitle),
+              content: Text(
+                  !notifEnabled && !exactAllowed
+                      ? _l10n.settingsPermissionsBothBody
+                      : !notifEnabled
+                          ? _l10n.settingsPermissionsNotificationsBody
+                          : _l10n.settingsPermissionsExactBody,
+                  style: tokens.body),
+              actions: [
+                LocationFlowAction(
+                    label: _l10n.settingsOkay,
+                    semanticsLabel: _l10n.settingsOkay,
+                    icon: Icons.check,
+                    onPressed: () => Navigator.pop(dialogContext))
+              ],
+            ));
   }
 
   Future<void> _loadSettings() async {
@@ -139,6 +140,7 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
 
     if (!mounted) return;
     setState(() {
+      _loading = false;
       _selectedMuezzin = prefs.getString(kPrayerVoiceKey) ?? 'mishary.mp3';
       _preFajrReminder = prefs.getBool(kPreFajrReminderEnabled) ?? true;
       _methodOverride = calculation.methodOverride;
@@ -156,7 +158,7 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
   }
 
   Future<void> _saveSettings() async {
-    if (_isSaving) return;
+    if (_isSaving || _loading) return;
     final offsets = <PrayerEvent, int>{};
     for (final event in PrayerEvent.values) {
       final text = _offsets[event]!.text.trim();
@@ -164,8 +166,7 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
       final value = int.tryParse(text);
       if (value == null || value.abs() > 180) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text('تعديل الدقائق يجب أن يكون بين −180 و180')),
+          SnackBar(content: Text(_l10n.settingsOffsetValidation)),
         );
         return;
       }
@@ -204,25 +205,14 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
         developer.log('Failed to refresh notifications after settings: $error');
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text('تم حفظ الإعدادات، لكن تعذّر تحديث الإشعارات.')),
+          SnackBar(content: Text(_l10n.settingsSavedNotificationWarning)),
         );
         return;
       }
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'تم حفظ التعديلات بنجاح',
-            style: GoogleFonts.tajawal(
-              fontSize: 15,
-              fontWeight: FontWeight.bold,
-              color: Colors.black,
-            ),
-          ),
-          backgroundColor: Colors.white,
-        ),
+        SnackBar(content: Text(_l10n.settingsSaved)),
       );
     } finally {
       if (mounted) setState(() => _isSaving = false);
@@ -250,6 +240,15 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
     );
   }
 
+  Future<void> _openLocationSelection() async {
+    final viewModel = widget.viewModel;
+    if (viewModel == null) return;
+    await Navigator.of(context).push<bool>(MaterialPageRoute<bool>(
+      builder: (_) => LocationSelectionPage(viewModel: viewModel),
+    ));
+    if (mounted) setState(() {});
+  }
+
   Future<void> _scheduleDebugTestNotification() async {
     try {
       await ref.read(notificationServiceProvider).scheduleDebugTestNotification(
@@ -257,13 +256,13 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
           );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('سيصل إشعار الاختبار خلال 15 ثانية')),
+        SnackBar(content: Text(_l10n.settingsDebugNotificationScheduled)),
       );
     } catch (error) {
       developer.log('Debug notification test failed: $error');
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذّر جدولة إشعار الاختبار')),
+        SnackBar(content: Text(_l10n.settingsDebugNotificationFailed)),
       );
     }
   }
@@ -274,7 +273,9 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          succeeded ? 'اكتمل تشخيص تحديث الخلفية' : 'تعذّر تشخيص تحديث الخلفية',
+          succeeded
+              ? _l10n.settingsDebugRefreshCompleted
+              : _l10n.settingsDebugRefreshFailed,
         ),
       ),
     );
@@ -285,299 +286,202 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
       await PrayerBackgroundWorkRegistrar().enqueueDebugWorkerOnce();
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('تمت إضافة مهمة WorkManager التشخيصية مرة واحدة'),
+        SnackBar(
+          content: Text(_l10n.settingsDebugWorkerScheduled),
         ),
       );
     } catch (error) {
       developer.log('Debug background worker enqueue failed: $error');
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذّر إضافة مهمة WorkManager التشخيصية')),
+        SnackBar(content: Text(_l10n.settingsDebugWorkerFailed)),
       );
     }
   }
 
+  Future<void> _choose(String title, List<String> labels, int selected,
+      void Function(int) apply) async {
+    final choice = await showModalBottomSheet<int>(
+        context: context,
+        isScrollControlled: true,
+        backgroundColor: context.salatTokens.palette.surface,
+        shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.vertical(
+                top: Radius.circular(context.salatTokens.radiusHero))),
+        builder: (sheetContext) => SafeArea(
+            child: SingleChildScrollView(
+                child: Padding(
+                    padding: EdgeInsets.all(context.salatTokens.space5),
+                    child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(title, style: context.salatTokens.pageTitle),
+                          SizedBox(height: context.salatTokens.space3),
+                          for (var i = 0; i < labels.length; i++)
+                            SettingsRow(
+                                key: ValueKey('settings-choice-$i'),
+                                title: labels[i],
+                                icon: selected == i
+                                    ? Icons.radio_button_checked
+                                    : Icons.radio_button_unchecked,
+                                selected: selected == i,
+                                onTap: () => Navigator.pop(sheetContext, i)),
+                          SettingsRow(
+                              title: _l10n.locationCancel,
+                              icon: Icons.close,
+                              onTap: () => Navigator.pop(sheetContext)),
+                        ])))));
+    if (mounted && choice != null) setState(() => apply(choice));
+  }
+
+  Future<void> _openOffsets() async {
+    await Navigator.of(context).push<void>(MaterialPageRoute<void>(
+        builder: (_) => SettingsOffsetsPage(controllers: _offsets)));
+    if (mounted) setState(() {});
+  }
+
   @override
   Widget build(BuildContext context) {
-    final h = MediaQuery.of(context).size.height;
-
-    return Scaffold(
-      backgroundColor: const Color(0xFF1C1C1E),
-      appBar: AppBar(
-        title: Text(
-          'إعدادات الصلاة والأذان',
-          style: GoogleFonts.tajawal(
-            color: Colors.white,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        backgroundColor: const Color(0xFF2C2C2E),
-        elevation: 0,
-        centerTitle: true,
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(horizontal: 24),
-        child: Column(
-          children: [
-            SizedBox(height: h * 0.14),
-            if (!_notificationsEnabled || !_exactAlarmsAllowed)
-              Container(
-                padding: const EdgeInsets.all(15),
-                decoration: BoxDecoration(
-                  color: Colors.red.withOpacity(0.18),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.redAccent),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(Icons.warning, color: Colors.redAccent),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        !_notificationsEnabled && !_exactAlarmsAllowed
-                            ? "الإشعارات والجدولة الدقيقة معطلتان"
-                            : !_notificationsEnabled
-                                ? "الإشعارات معطلة"
-                                : "الجدولة الدقيقة غير مفعلة",
-                        style: GoogleFonts.tajawal(
-                          color: Colors.white,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            const SizedBox(height: 20),
-            ExpansionTile(
-              title: const Text('إعدادات الحساب المتقدمة',
-                  style: TextStyle(color: Colors.white)),
-              subtitle: const Text('الطريقة تلقائية حسب الدولة ويمكن تغييرها',
-                  style: TextStyle(color: Colors.white70)),
-              children: [
-                Builder(
-                  builder: (context) {
-                    final l10n = AppLocalizations.of(context);
-                    final automatic = _methodOverride == null;
-                    final subtitle = automatic
-                        ? l10n.settingsMethodEntryAutomatic
-                        : '${l10n.settingsMethodEntryManual}: '
-                            '${calculationMethodLabel(l10n, _methodOverride!)}';
-                    return ListTile(
-                      key: const ValueKey<String>('settings-method-entry'),
-                      title: Text(l10n.calculationMethod),
-                      subtitle: Text(subtitle),
-                      trailing: const Icon(Icons.chevron_right),
-                      enabled: widget.viewModel != null && !_isSaving,
-                      onTap: widget.viewModel == null || _isSaving
-                          ? null
-                          : _openCalculationMethodSelection,
-                    );
-                  },
-                ),
-                DropdownButtonFormField<AsrSchool>(
-                  key: ValueKey('asr:${_asrSchool.name}'),
-                  initialValue: _asrSchool,
-                  dropdownColor: const Color(0xFF2C2C2E),
-                  decoration: const InputDecoration(labelText: 'حساب العصر'),
-                  items: const [
-                    DropdownMenuItem(
-                        value: AsrSchool.standard, child: Text('الجمهور')),
-                    DropdownMenuItem(
-                        value: AsrSchool.hanafi, child: Text('الحنفي')),
-                  ],
-                  onChanged: (value) =>
-                      setState(() => _asrSchool = value ?? AsrSchool.standard),
-                ),
-                DropdownButtonFormField<LatitudeRule?>(
-                  key: ValueKey('latitude:${_latitudeRuleOverride?.name}'),
-                  initialValue: _latitudeRuleOverride,
-                  hint: const Text('تلقائي'),
-                  dropdownColor: const Color(0xFF2C2C2E),
-                  decoration: const InputDecoration(
-                      labelText: 'قاعدة خطوط العرض المرتفعة'),
-                  items: const [
-                    DropdownMenuItem<LatitudeRule?>(
-                        value: null, child: Text('تلقائي')),
-                    DropdownMenuItem<LatitudeRule?>(
-                        value: LatitudeRule.middleOfNight,
-                        child: Text('منتصف الليل')),
-                    DropdownMenuItem<LatitudeRule?>(
-                        value: LatitudeRule.seventhOfNight,
-                        child: Text('سُبع الليل')),
-                    DropdownMenuItem<LatitudeRule?>(
-                        value: LatitudeRule.twilightAngle,
-                        child: Text('زاوية الشفق')),
-                  ],
-                  onChanged: (value) =>
-                      setState(() => _latitudeRuleOverride = value),
-                ),
-                const SizedBox(height: 12),
-                const Text('تعديل دقائق كل صلاة (اختياري)',
-                    style: TextStyle(color: Colors.white70)),
-                for (final event in PrayerEvent.values)
-                  TextField(
-                    controller: _offsets[event],
-                    keyboardType:
-                        const TextInputType.numberWithOptions(signed: true),
-                    decoration: InputDecoration(
-                        labelText: switch (event) {
-                      PrayerEvent.fajr => 'الفجر',
-                      PrayerEvent.sunrise => 'الشروق',
-                      PrayerEvent.dhuhr => 'الظهر',
-                      PrayerEvent.asr => 'العصر',
-                      PrayerEvent.maghrib => 'المغرب',
-                      PrayerEvent.isha => 'العشاء',
-                    }),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 20),
-            Text(
-              'اختيار المؤذن',
-              style: GoogleFonts.tajawal(
-                fontSize: 22,
-                color: Colors.white,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 20),
-            DropdownButtonFormField<String>(
-              dropdownColor: const Color(0xFF2C2C2E),
-              value: _selectedMuezzin,
-              decoration: InputDecoration(
-                prefixIcon: const Icon(
-                  Icons.record_voice_over,
-                  color: Colors.deepPurpleAccent,
-                ),
-                filled: true,
-                fillColor: const Color(0xFF2C2C2E),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-              items: List.generate(
-                muezzins.length,
-                (i) => DropdownMenuItem(
-                  value: muezzins[i],
-                  child: Text(
-                    muezzinNames[i],
-                    style: GoogleFonts.tajawal(
-                      color: Colors.white,
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-              ),
-              onChanged: (v) => setState(() => _selectedMuezzin = v!),
-            ),
-            if (kDebugMode && prayerDebugNotificationTestEnabled) ...[
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: _scheduleDebugTestNotification,
-                  icon: const Icon(Icons.notifications_active_outlined),
-                  label: const Text('اختبار إشعار الأذان (Debug فقط)'),
-                ),
-              ),
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: _runDebugBackgroundRefresh,
-                  icon: const Icon(Icons.sync_outlined),
-                  label: const Text('تشخيص تحديث الخلفية (Debug فقط)'),
-                ),
-              ),
-              const SizedBox(height: 8),
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton.icon(
-                  onPressed: _enqueueDebugBackgroundWorker,
-                  icon: const Icon(Icons.work_history_outlined),
-                  label: const Text('اختبار عامل WorkManager (مرة واحدة)'),
-                ),
-              ),
-            ],
-            const SizedBox(height: 40),
-            const Divider(color: Colors.white24),
-            const SizedBox(height: 20),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                "التذكيرات",
-                style: GoogleFonts.tajawal(
-                  color: Colors.white,
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Card(
-              color: const Color(0xFF2C2C2E),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: SwitchListTile(
-                title: Text(
-                  "تذكير قبل الفجر",
-                  style: GoogleFonts.tajawal(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                subtitle: Text(
-                  "إرسال تذكير قبل أذان الفجر بـ 10 دقائق",
-                  style: GoogleFonts.tajawal(
-                    color: Colors.white70,
-                    fontSize: 13,
-                  ),
-                ),
-                value: _preFajrReminder,
-                secondary: const Icon(
-                  Icons.alarm,
-                  color: Colors.deepPurpleAccent,
-                ),
-                onChanged: (v) => setState(() => _preFajrReminder = v),
-              ),
-            ),
-            const SizedBox(height: 60),
-            SizedBox(
-              width: double.infinity,
-              height: 55,
-              child: ElevatedButton(
-                onPressed: _isSaving ? null : _saveSettings,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.deepPurpleAccent,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-                child: Text(
-                  "حفظ التعديلات",
-                  style: GoogleFonts.tajawal(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 17,
-                  ),
-                ),
-              ),
-            ),
-            TextButton(
-              onPressed: () => showLicensePage(
-                context: context,
-                applicationName: 'أوقات الصلاة',
-              ),
-              child: const Text('التراخيص ومصدر المناطق الزمنية'),
-            ),
-            const SizedBox(height: 40),
-          ],
-        ),
-      ),
-    );
+    final t = context.salatTokens;
+    final l = _l10n;
+    final vm = widget.viewModel;
+    final day = vm?.dayResult;
+    final automatic =
+        day?.profile.isAutomaticMethod ?? (_methodOverride == null);
+    final method = day?.profile.method ?? _methodOverride;
+    final methodSummary = method == null
+        ? l.settingsMethodEntryAutomatic
+        : l.settingsMethodSummary(
+            automatic
+                ? l.settingsMethodEntryAutomatic
+                : l.settingsMethodEntryManual,
+            calculationMethodLabel(l, method));
+    final busy = _loading || _isSaving;
+    final asrLabels = [l.settingsAsrStandard, l.settingsAsrHanafi];
+    final latitudeLabels = [
+      l.settingsAutomatic,
+      l.settingsMiddleOfNight,
+      l.settingsSeventhOfNight,
+      l.settingsTwilightAngle
+    ];
+    final latitudeValues = <LatitudeRule?>[null, ...LatitudeRule.values];
+    final voiceIndex = muezzins.indexOf(_selectedMuezzin);
+    final offsetsCount =
+        _offsets.values.where((c) => c.text.trim().isNotEmpty).length;
+    return SettingsScaffold(title: l.settingsTitle, children: [
+      SettingsGroup(title: l.settingsLocationCalculation, children: [
+        SettingsRow(
+            key: const ValueKey('settings-location-entry'),
+            title: l.settingsLocation,
+            summary: vm?.currentLocationData?.city ?? l.locationNotAvailable,
+            icon: Icons.location_on_outlined,
+            onTap: busy || vm == null ? null : _openLocationSelection),
+        SettingsRow(
+            key: const ValueKey('settings-method-entry'),
+            title: l.calculationMethod,
+            summary: methodSummary,
+            icon: Icons.calculate_outlined,
+            onTap: busy || vm == null ? null : _openCalculationMethodSelection),
+        SettingsRow(
+            key: const ValueKey('settings-asr'),
+            title: l.settingsAsr,
+            summary: asrLabels[_asrSchool.index],
+            icon: Icons.wb_sunny_outlined,
+            onTap: busy
+                ? null
+                : () => _choose(l.settingsAsr, asrLabels, _asrSchool.index,
+                    (i) => _asrSchool = AsrSchool.values[i])),
+        SettingsRow(
+            key: const ValueKey('settings-latitude'),
+            title: l.settingsHighLatitude,
+            summary:
+                latitudeLabels[latitudeValues.indexOf(_latitudeRuleOverride)],
+            icon: Icons.public,
+            onTap: busy
+                ? null
+                : () => _choose(
+                    l.settingsHighLatitude,
+                    latitudeLabels,
+                    latitudeValues.indexOf(_latitudeRuleOverride),
+                    (i) => _latitudeRuleOverride = latitudeValues[i])),
+        SettingsRow(
+            key: const ValueKey('settings-offsets'),
+            title: l.settingsAdjustmentsTitle,
+            summary: l.settingsAdjustmentsCount(offsetsCount),
+            icon: Icons.tune,
+            onTap: busy ? null : _openOffsets),
+      ]),
+      SizedBox(height: t.space6),
+      SettingsGroup(title: l.settingsAdhanNotifications, children: [
+        SettingsRow(
+            key: const ValueKey('settings-voice'),
+            title: l.settingsAdhanVoice,
+            summary:
+                voiceIndex < 0 ? _selectedMuezzin : muezzinNames[voiceIndex],
+            icon: Icons.record_voice_over_outlined,
+            onTap: busy
+                ? null
+                : () => _choose(l.settingsAdhanVoice, muezzinNames, voiceIndex,
+                    (i) => _selectedMuezzin = muezzins[i])),
+        SettingsReminder(
+            value: _preFajrReminder,
+            onChanged: busy
+                ? null
+                : (value) => setState(() => _preFajrReminder = value)),
+      ]),
+      if (!_notificationsEnabled || !_exactAlarmsAllowed) ...[
+        SizedBox(height: t.space3),
+        LocationFlowMessage(
+            message: !_notificationsEnabled && !_exactAlarmsAllowed
+                ? l.settingsNotificationsAndAlarmsDisabled
+                : !_notificationsEnabled
+                    ? l.settingsNotificationsDisabled
+                    : l.settingsExactAlarmsDisabled,
+            isWarning: true),
+      ],
+      if (vm?.notificationSyncPending == true) ...[
+        SizedBox(height: t.space3),
+        LocationFlowMessage(
+            message: l.settingsSavedNotificationWarning, isWarning: true),
+      ],
+      SizedBox(height: t.space6),
+      SettingsGroup(title: l.settingsAbout, children: [
+        SettingsRow(
+            title: l.settingsLicenses,
+            icon: Icons.info_outline,
+            onTap: () => showLicensePage(
+                context: context, applicationName: l.settingsApplicationName)),
+      ]),
+      if (kDebugMode && prayerDebugNotificationTestEnabled) ...[
+        SizedBox(height: t.space6),
+        SettingsGroup(title: l.settingsDiagnostics, children: [
+          SettingsRow(
+              title: l.settingsDebugNotification,
+              icon: Icons.notifications_active_outlined,
+              onTap: busy ? null : _scheduleDebugTestNotification),
+          SettingsRow(
+              title: l.settingsDebugRefresh,
+              icon: Icons.sync,
+              onTap: busy ? null : _runDebugBackgroundRefresh),
+          SettingsRow(
+              title: l.settingsDebugWorker,
+              icon: Icons.work_history_outlined,
+              onTap: busy ? null : _enqueueDebugBackgroundWorker),
+        ]),
+      ],
+      SizedBox(height: t.space6),
+      LocationFlowMessage(message: l.settingsDraftHelp),
+      SizedBox(height: t.space3),
+      ConstrainedBox(
+          constraints: BoxConstraints(minHeight: t.minimumHitTarget),
+          child: LocationFlowAction(
+              key: const ValueKey('settings-save'),
+              label: l.settingsSave,
+              semanticsLabel: l.settingsSave,
+              icon: Icons.check,
+              emphasized: true,
+              onPressed: busy ? null : _saveSettings)),
+    ]);
   }
 }

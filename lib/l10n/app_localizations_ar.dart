@@ -501,4 +501,183 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get settingsMethodEntryManual => 'اختيار يدوي';
+
+  @override
+  String get settingsTitle => 'إعدادات الصلاة';
+
+  @override
+  String get settingsLocationCalculation => 'الموقع وحساب الصلاة';
+
+  @override
+  String get settingsLocation => 'الموقع';
+
+  @override
+  String get settingsVoiceYasir => 'ياسر الدوسري';
+
+  @override
+  String get settingsVoiceNasser => 'ناصر القطامي';
+
+  @override
+  String get settingsVoiceMishary => 'مشاري العفاسي';
+
+  @override
+  String get settingsVoiceAbdulBasit => 'عبد الباسط عبد الصمد';
+
+  @override
+  String get settingsVoiceHaram => 'أذان الحرم';
+
+  @override
+  String get settingsPermissionsTitle => '⚠️ الصلاحيات مطلوبة';
+
+  @override
+  String get settingsPermissionsBothBody =>
+      'الإشعارات والجدولة الدقيقة معطلتان.\nيرجى تفعيلهما من إعدادات الجهاز.';
+
+  @override
+  String get settingsPermissionsNotificationsBody =>
+      'الإشعارات معطلة.\nيرجى تفعيلها من إعدادات الجهاز.';
+
+  @override
+  String get settingsPermissionsExactBody =>
+      'الجدولة الدقيقة (Exact Alarm) غير مفعلة.\nقد تتأخر الإشعارات.';
+
+  @override
+  String get settingsOkay => 'حسناً';
+
+  @override
+  String get settingsOffsetValidation =>
+      'تعديل الدقائق يجب أن يكون بين −180 و180';
+
+  @override
+  String get settingsSavedNotificationWarning =>
+      'تم حفظ الإعدادات، لكن تعذّر تحديث الإشعارات.';
+
+  @override
+  String get settingsSaved => 'تم حفظ التعديلات بنجاح';
+
+  @override
+  String get settingsDebugNotificationScheduled =>
+      'سيصل إشعار الاختبار خلال 15 ثانية';
+
+  @override
+  String get settingsDebugNotificationFailed => 'تعذّر جدولة إشعار الاختبار';
+
+  @override
+  String get settingsDebugRefreshCompleted => 'اكتمل تشخيص تحديث الخلفية';
+
+  @override
+  String get settingsDebugRefreshFailed => 'تعذّر تشخيص تحديث الخلفية';
+
+  @override
+  String get settingsDebugWorkerScheduled =>
+      'تمت إضافة مهمة WorkManager التشخيصية مرة واحدة';
+
+  @override
+  String get settingsDebugWorkerFailed =>
+      'تعذّر إضافة مهمة WorkManager التشخيصية';
+
+  @override
+  String get settingsNotificationsAndAlarmsDisabled =>
+      'الإشعارات والجدولة الدقيقة معطلتان';
+
+  @override
+  String get settingsNotificationsDisabled => 'الإشعارات معطلة';
+
+  @override
+  String get settingsExactAlarmsDisabled => 'الجدولة الدقيقة غير مفعلة';
+
+  @override
+  String get settingsAdvancedCalculation => 'إعدادات الحساب المتقدمة';
+
+  @override
+  String get settingsCalculationHelp =>
+      'الطريقة تلقائية حسب الدولة ويمكن تغييرها';
+
+  @override
+  String get settingsAsr => 'حساب العصر';
+
+  @override
+  String get settingsAsrStandard => 'الجمهور';
+
+  @override
+  String get settingsAsrHanafi => 'الحنفي';
+
+  @override
+  String get settingsAutomatic => 'تلقائي';
+
+  @override
+  String get settingsHighLatitude => 'قاعدة خطوط العرض المرتفعة';
+
+  @override
+  String get settingsMiddleOfNight => 'منتصف الليل';
+
+  @override
+  String get settingsSeventhOfNight => 'سُبع الليل';
+
+  @override
+  String get settingsTwilightAngle => 'زاوية الشفق';
+
+  @override
+  String get settingsOffsets => 'تعديل دقائق كل صلاة (اختياري)';
+
+  @override
+  String get settingsAdhanVoice => 'اختيار المؤذن';
+
+  @override
+  String get settingsDebugNotification => 'اختبار إشعار الأذان (Debug فقط)';
+
+  @override
+  String get settingsDebugRefresh => 'تشخيص تحديث الخلفية (Debug فقط)';
+
+  @override
+  String get settingsDebugWorker => 'اختبار عامل WorkManager (مرة واحدة)';
+
+  @override
+  String get settingsReminders => 'التذكيرات';
+
+  @override
+  String get settingsPreFajr => 'تذكير قبل الفجر';
+
+  @override
+  String get settingsPreFajrDescription =>
+      'إرسال تذكير قبل أذان الفجر بـ 10 دقائق';
+
+  @override
+  String get settingsSave => 'حفظ التعديلات';
+
+  @override
+  String get settingsApplicationName => 'أوقات الصلاة';
+
+  @override
+  String get settingsLicenses => 'التراخيص ومصدر المناطق الزمنية';
+
+  @override
+  String settingsMethodSummary(String mode, String method) {
+    return '$mode: $method';
+  }
+
+  @override
+  String get settingsAdjustmentsTitle => 'تعديلات المواقيت';
+
+  @override
+  String settingsAdjustmentsCount(int count) {
+    return 'مواقيت معدّلة: $count';
+  }
+
+  @override
+  String get settingsAdhanNotifications => 'الأذان والإشعارات';
+
+  @override
+  String get settingsAbout => 'حول التطبيق';
+
+  @override
+  String get settingsDiagnostics => 'أدوات التشخيص';
+
+  @override
+  String get settingsDraftHelp =>
+      'تُطبّق خيارات الحساب والصوت والتذكير عند حفظ التعديلات. للموقع وطريقة الحساب تأكيد مستقل.';
+
+  @override
+  String get settingsOffsetsDraftHelp =>
+      'التعديلات بالدقائق من −180 إلى 180. اترك الحقل فارغًا لإزالة التعديل. ارجع إلى الإعدادات لحفظ المسودة.';
 }

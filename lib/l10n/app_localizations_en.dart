@@ -511,4 +511,187 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsMethodEntryManual => 'Manual selection';
+
+  @override
+  String get settingsTitle => 'Prayer settings';
+
+  @override
+  String get settingsLocationCalculation => 'Location and prayer calculation';
+
+  @override
+  String get settingsLocation => 'Location';
+
+  @override
+  String get settingsVoiceYasir => 'Yasir Al-Dosari';
+
+  @override
+  String get settingsVoiceNasser => 'Nasser Al-Qatami';
+
+  @override
+  String get settingsVoiceMishary => 'Mishary Al-Afasy';
+
+  @override
+  String get settingsVoiceAbdulBasit => 'Abdul Basit Abdus Samad';
+
+  @override
+  String get settingsVoiceHaram => 'Adhan from Al-Haram';
+
+  @override
+  String get settingsPermissionsTitle => '⚠️ Permissions required';
+
+  @override
+  String get settingsPermissionsBothBody =>
+      'Notifications and exact alarms are disabled.\nPlease enable them in device settings.';
+
+  @override
+  String get settingsPermissionsNotificationsBody =>
+      'Notifications are disabled.\nPlease enable them in device settings.';
+
+  @override
+  String get settingsPermissionsExactBody =>
+      'Exact alarms are disabled.\nNotifications may be delayed.';
+
+  @override
+  String get settingsOkay => 'OK';
+
+  @override
+  String get settingsOffsetValidation =>
+      'Minute adjustments must be between −180 and 180.';
+
+  @override
+  String get settingsSavedNotificationWarning =>
+      'Settings were saved, but notifications could not be refreshed.';
+
+  @override
+  String get settingsSaved => 'Changes saved successfully.';
+
+  @override
+  String get settingsDebugNotificationScheduled =>
+      'The test notification will arrive in 15 seconds.';
+
+  @override
+  String get settingsDebugNotificationFailed =>
+      'Could not schedule the test notification.';
+
+  @override
+  String get settingsDebugRefreshCompleted =>
+      'Background refresh diagnostic completed.';
+
+  @override
+  String get settingsDebugRefreshFailed =>
+      'Background refresh diagnostic failed.';
+
+  @override
+  String get settingsDebugWorkerScheduled =>
+      'A one-time WorkManager diagnostic task was queued.';
+
+  @override
+  String get settingsDebugWorkerFailed =>
+      'Could not queue the WorkManager diagnostic task.';
+
+  @override
+  String get settingsNotificationsAndAlarmsDisabled =>
+      'Notifications and exact alarms are disabled';
+
+  @override
+  String get settingsNotificationsDisabled => 'Notifications are disabled';
+
+  @override
+  String get settingsExactAlarmsDisabled => 'Exact alarms are disabled';
+
+  @override
+  String get settingsAdvancedCalculation => 'Advanced calculation settings';
+
+  @override
+  String get settingsCalculationHelp =>
+      'The method is selected automatically by country and can be changed.';
+
+  @override
+  String get settingsAsr => 'Asr calculation';
+
+  @override
+  String get settingsAsrStandard => 'Standard (majority of schools)';
+
+  @override
+  String get settingsAsrHanafi => 'Hanafi';
+
+  @override
+  String get settingsAutomatic => 'Automatic';
+
+  @override
+  String get settingsHighLatitude => 'High-latitude rule';
+
+  @override
+  String get settingsMiddleOfNight => 'Middle of the night';
+
+  @override
+  String get settingsSeventhOfNight => 'One seventh of the night';
+
+  @override
+  String get settingsTwilightAngle => 'Twilight angle';
+
+  @override
+  String get settingsOffsets => 'Prayer-time adjustments in minutes (optional)';
+
+  @override
+  String get settingsAdhanVoice => 'Adhan voice';
+
+  @override
+  String get settingsDebugNotification =>
+      'Test adhan notification (Debug only)';
+
+  @override
+  String get settingsDebugRefresh => 'Diagnose background refresh (Debug only)';
+
+  @override
+  String get settingsDebugWorker => 'Test WorkManager worker (one time)';
+
+  @override
+  String get settingsReminders => 'Reminders';
+
+  @override
+  String get settingsPreFajr => 'Pre-Fajr reminder';
+
+  @override
+  String get settingsPreFajrDescription =>
+      'Send a reminder 10 minutes before the Fajr adhan';
+
+  @override
+  String get settingsSave => 'Save changes';
+
+  @override
+  String get settingsApplicationName => 'Prayer Times';
+
+  @override
+  String get settingsLicenses => 'Licenses and timezone data source';
+
+  @override
+  String settingsMethodSummary(String mode, String method) {
+    return '$mode: $method';
+  }
+
+  @override
+  String get settingsAdjustmentsTitle => 'Prayer-time adjustments';
+
+  @override
+  String settingsAdjustmentsCount(int count) {
+    return 'Adjusted times: $count';
+  }
+
+  @override
+  String get settingsAdhanNotifications => 'Adhan and notifications';
+
+  @override
+  String get settingsAbout => 'About';
+
+  @override
+  String get settingsDiagnostics => 'Diagnostics';
+
+  @override
+  String get settingsDraftHelp =>
+      'Calculation options, voice and reminder edits apply when you save. Location and calculation method have separate confirmation.';
+
+  @override
+  String get settingsOffsetsDraftHelp =>
+      'Adjustments are in minutes from −180 to 180. Leave a field empty to remove its adjustment. Return to Settings to save your draft.';
 }

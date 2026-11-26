@@ -968,6 +968,330 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Manual selection'**
   String get settingsMethodEntryManual;
+
+  /// No description provided for @settingsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Prayer settings'**
+  String get settingsTitle;
+
+  /// No description provided for @settingsLocationCalculation.
+  ///
+  /// In en, this message translates to:
+  /// **'Location and prayer calculation'**
+  String get settingsLocationCalculation;
+
+  /// No description provided for @settingsLocation.
+  ///
+  /// In en, this message translates to:
+  /// **'Location'**
+  String get settingsLocation;
+
+  /// No description provided for @settingsVoiceYasir.
+  ///
+  /// In en, this message translates to:
+  /// **'Yasir Al-Dosari'**
+  String get settingsVoiceYasir;
+
+  /// No description provided for @settingsVoiceNasser.
+  ///
+  /// In en, this message translates to:
+  /// **'Nasser Al-Qatami'**
+  String get settingsVoiceNasser;
+
+  /// No description provided for @settingsVoiceMishary.
+  ///
+  /// In en, this message translates to:
+  /// **'Mishary Al-Afasy'**
+  String get settingsVoiceMishary;
+
+  /// No description provided for @settingsVoiceAbdulBasit.
+  ///
+  /// In en, this message translates to:
+  /// **'Abdul Basit Abdus Samad'**
+  String get settingsVoiceAbdulBasit;
+
+  /// No description provided for @settingsVoiceHaram.
+  ///
+  /// In en, this message translates to:
+  /// **'Adhan from Al-Haram'**
+  String get settingsVoiceHaram;
+
+  /// No description provided for @settingsPermissionsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'⚠️ Permissions required'**
+  String get settingsPermissionsTitle;
+
+  /// No description provided for @settingsPermissionsBothBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications and exact alarms are disabled.\nPlease enable them in device settings.'**
+  String get settingsPermissionsBothBody;
+
+  /// No description provided for @settingsPermissionsNotificationsBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications are disabled.\nPlease enable them in device settings.'**
+  String get settingsPermissionsNotificationsBody;
+
+  /// No description provided for @settingsPermissionsExactBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Exact alarms are disabled.\nNotifications may be delayed.'**
+  String get settingsPermissionsExactBody;
+
+  /// No description provided for @settingsOkay.
+  ///
+  /// In en, this message translates to:
+  /// **'OK'**
+  String get settingsOkay;
+
+  /// No description provided for @settingsOffsetValidation.
+  ///
+  /// In en, this message translates to:
+  /// **'Minute adjustments must be between −180 and 180.'**
+  String get settingsOffsetValidation;
+
+  /// No description provided for @settingsSavedNotificationWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings were saved, but notifications could not be refreshed.'**
+  String get settingsSavedNotificationWarning;
+
+  /// No description provided for @settingsSaved.
+  ///
+  /// In en, this message translates to:
+  /// **'Changes saved successfully.'**
+  String get settingsSaved;
+
+  /// No description provided for @settingsDebugNotificationScheduled.
+  ///
+  /// In en, this message translates to:
+  /// **'The test notification will arrive in 15 seconds.'**
+  String get settingsDebugNotificationScheduled;
+
+  /// No description provided for @settingsDebugNotificationFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not schedule the test notification.'**
+  String get settingsDebugNotificationFailed;
+
+  /// No description provided for @settingsDebugRefreshCompleted.
+  ///
+  /// In en, this message translates to:
+  /// **'Background refresh diagnostic completed.'**
+  String get settingsDebugRefreshCompleted;
+
+  /// No description provided for @settingsDebugRefreshFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Background refresh diagnostic failed.'**
+  String get settingsDebugRefreshFailed;
+
+  /// No description provided for @settingsDebugWorkerScheduled.
+  ///
+  /// In en, this message translates to:
+  /// **'A one-time WorkManager diagnostic task was queued.'**
+  String get settingsDebugWorkerScheduled;
+
+  /// No description provided for @settingsDebugWorkerFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not queue the WorkManager diagnostic task.'**
+  String get settingsDebugWorkerFailed;
+
+  /// No description provided for @settingsNotificationsAndAlarmsDisabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications and exact alarms are disabled'**
+  String get settingsNotificationsAndAlarmsDisabled;
+
+  /// No description provided for @settingsNotificationsDisabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications are disabled'**
+  String get settingsNotificationsDisabled;
+
+  /// No description provided for @settingsExactAlarmsDisabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Exact alarms are disabled'**
+  String get settingsExactAlarmsDisabled;
+
+  /// No description provided for @settingsAdvancedCalculation.
+  ///
+  /// In en, this message translates to:
+  /// **'Advanced calculation settings'**
+  String get settingsAdvancedCalculation;
+
+  /// No description provided for @settingsCalculationHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'The method is selected automatically by country and can be changed.'**
+  String get settingsCalculationHelp;
+
+  /// No description provided for @settingsAsr.
+  ///
+  /// In en, this message translates to:
+  /// **'Asr calculation'**
+  String get settingsAsr;
+
+  /// No description provided for @settingsAsrStandard.
+  ///
+  /// In en, this message translates to:
+  /// **'Standard (majority of schools)'**
+  String get settingsAsrStandard;
+
+  /// No description provided for @settingsAsrHanafi.
+  ///
+  /// In en, this message translates to:
+  /// **'Hanafi'**
+  String get settingsAsrHanafi;
+
+  /// No description provided for @settingsAutomatic.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic'**
+  String get settingsAutomatic;
+
+  /// No description provided for @settingsHighLatitude.
+  ///
+  /// In en, this message translates to:
+  /// **'High-latitude rule'**
+  String get settingsHighLatitude;
+
+  /// No description provided for @settingsMiddleOfNight.
+  ///
+  /// In en, this message translates to:
+  /// **'Middle of the night'**
+  String get settingsMiddleOfNight;
+
+  /// No description provided for @settingsSeventhOfNight.
+  ///
+  /// In en, this message translates to:
+  /// **'One seventh of the night'**
+  String get settingsSeventhOfNight;
+
+  /// No description provided for @settingsTwilightAngle.
+  ///
+  /// In en, this message translates to:
+  /// **'Twilight angle'**
+  String get settingsTwilightAngle;
+
+  /// No description provided for @settingsOffsets.
+  ///
+  /// In en, this message translates to:
+  /// **'Prayer-time adjustments in minutes (optional)'**
+  String get settingsOffsets;
+
+  /// No description provided for @settingsAdhanVoice.
+  ///
+  /// In en, this message translates to:
+  /// **'Adhan voice'**
+  String get settingsAdhanVoice;
+
+  /// No description provided for @settingsDebugNotification.
+  ///
+  /// In en, this message translates to:
+  /// **'Test adhan notification (Debug only)'**
+  String get settingsDebugNotification;
+
+  /// No description provided for @settingsDebugRefresh.
+  ///
+  /// In en, this message translates to:
+  /// **'Diagnose background refresh (Debug only)'**
+  String get settingsDebugRefresh;
+
+  /// No description provided for @settingsDebugWorker.
+  ///
+  /// In en, this message translates to:
+  /// **'Test WorkManager worker (one time)'**
+  String get settingsDebugWorker;
+
+  /// No description provided for @settingsReminders.
+  ///
+  /// In en, this message translates to:
+  /// **'Reminders'**
+  String get settingsReminders;
+
+  /// No description provided for @settingsPreFajr.
+  ///
+  /// In en, this message translates to:
+  /// **'Pre-Fajr reminder'**
+  String get settingsPreFajr;
+
+  /// No description provided for @settingsPreFajrDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Send a reminder 10 minutes before the Fajr adhan'**
+  String get settingsPreFajrDescription;
+
+  /// No description provided for @settingsSave.
+  ///
+  /// In en, this message translates to:
+  /// **'Save changes'**
+  String get settingsSave;
+
+  /// No description provided for @settingsApplicationName.
+  ///
+  /// In en, this message translates to:
+  /// **'Prayer Times'**
+  String get settingsApplicationName;
+
+  /// No description provided for @settingsLicenses.
+  ///
+  /// In en, this message translates to:
+  /// **'Licenses and timezone data source'**
+  String get settingsLicenses;
+
+  /// Calculation method summary in Settings.
+  ///
+  /// In en, this message translates to:
+  /// **'{mode}: {method}'**
+  String settingsMethodSummary(String mode, String method);
+
+  /// No description provided for @settingsAdjustmentsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Prayer-time adjustments'**
+  String get settingsAdjustmentsTitle;
+
+  /// No description provided for @settingsAdjustmentsCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Adjusted times: {count}'**
+  String settingsAdjustmentsCount(int count);
+
+  /// No description provided for @settingsAdhanNotifications.
+  ///
+  /// In en, this message translates to:
+  /// **'Adhan and notifications'**
+  String get settingsAdhanNotifications;
+
+  /// No description provided for @settingsAbout.
+  ///
+  /// In en, this message translates to:
+  /// **'About'**
+  String get settingsAbout;
+
+  /// No description provided for @settingsDiagnostics.
+  ///
+  /// In en, this message translates to:
+  /// **'Diagnostics'**
+  String get settingsDiagnostics;
+
+  /// No description provided for @settingsDraftHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Calculation options, voice and reminder edits apply when you save. Location and calculation method have separate confirmation.'**
+  String get settingsDraftHelp;
+
+  /// No description provided for @settingsOffsetsDraftHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Adjustments are in minutes from −180 to 180. Leave a field empty to remove its adjustment. Return to Settings to save your draft.'**
+  String get settingsOffsetsDraftHelp;
 }
 
 class _AppLocalizationsDelegate
