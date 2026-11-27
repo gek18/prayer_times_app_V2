@@ -296,7 +296,7 @@
   "settingsVoiceMishary": "Mishary Al-Afasy",
   "settingsVoiceAbdulBasit": "Abdul Basit Abdus Samad",
   "settingsVoiceHaram": "Adhan from Al-Haram",
-  "settingsPermissionsTitle": "⚠️ Permissions required",
+  "settingsPermissionsTitle": "Permissions required",
   "settingsPermissionsBothBody": "Notifications and exact alarms are disabled.\nPlease enable them in device settings.",
   "settingsPermissionsNotificationsBody": "Notifications are disabled.\nPlease enable them in device settings.",
   "settingsPermissionsExactBody": "Exact alarms are disabled.\nNotifications may be delayed.",
@@ -354,12 +354,42 @@
   "settingsDiagnostics": "Diagnostics",
   "settingsDraftHelp": "Calculation options, voice and reminder edits apply when you save. Location and calculation method have separate confirmation.",
   "settingsOffsetsDraftHelp": "Adjustments are in minutes from −180 to 180. Leave a field empty to remove its adjustment. Return to Settings to save your draft.",
+
+  "qiblaTitle": "Qibla direction",
+  "qiblaPermissionRequired": "Allow location access to find the Qibla direction.",
+  "qiblaPermissionFailure": "Could not check location access. Try again.",
+  "qiblaSensorUnsupported": "This device does not support the required compass sensors.",
+  "qiblaSensorFailure": "Compass data could not be received. Try again.",
+  "qiblaLoading": "Preparing the compass",
+  "qiblaRetry": "Try again",
+  "qiblaAligned": "Aligned — this is the Qibla direction",
+  "qiblaPointTowardArrow": "Turn toward the arrow to face the Qibla",
+  "qiblaHoldSteady": "Hold the phone steady for a few seconds. Accuracy is excellent.",
+  "qiblaCalibrate": "Move the phone in a figure eight to improve compass accuracy.",
+  "hisnTitle": "Hisn al-Muslim",
+  "hisnLoading": "Loading supplications",
+  "hisnLoadFailure": "Could not load the supplications. Check that the data is available and try again.",
+  "hisnEmpty": "There are no supplications to show right now.",
+  "hisnRepeatCount": "Repeat count: {count}",
+  "@hisnRepeatCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
   "@settingsAdjustmentsCount": {
     "placeholders": {
       "count": {
         "type": "int"
       }
     }
-  }
-
+  },
+  "appearanceGroup": "App preferences",
+  "appearanceTitle": "Appearance",
+  "appearanceDark": "Dark",
+  "appearanceLight": "Light",
+  "appearanceSystem": "Follow system",
+  "appearanceIndependent": "Appearance saves immediately, independently of other Settings edits.",
+  "appearanceSaving": "Saving appearance…",
+  "appearanceWriteFailure": "Could not save appearance. Your displayed preference is unchanged. Select an option to try again.",
+  "appearanceReadFailure": "Could not restore appearance. You can select a preference to save it."
 }

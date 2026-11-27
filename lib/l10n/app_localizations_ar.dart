@@ -527,7 +527,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get settingsVoiceHaram => 'أذان الحرم';
 
   @override
-  String get settingsPermissionsTitle => '⚠️ الصلاحيات مطلوبة';
+  String get settingsPermissionsTitle => 'الصلاحيات مطلوبة';
 
   @override
   String get settingsPermissionsBothBody =>
@@ -680,4 +680,89 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get settingsOffsetsDraftHelp =>
       'التعديلات بالدقائق من −180 إلى 180. اترك الحقل فارغًا لإزالة التعديل. ارجع إلى الإعدادات لحفظ المسودة.';
+
+  @override
+  String get qiblaTitle => 'اتجاه القبلة';
+
+  @override
+  String get qiblaPermissionRequired =>
+      'يرجى تفعيل صلاحية الموقع لتحديد اتجاه القبلة.';
+
+  @override
+  String get qiblaPermissionFailure =>
+      'تعذّر التحقق من صلاحية الموقع. أعد المحاولة.';
+
+  @override
+  String get qiblaSensorUnsupported =>
+      'هذا الجهاز لا يدعم مستشعرات البوصلة المطلوبة.';
+
+  @override
+  String get qiblaSensorFailure =>
+      'تعذّر استقبال بيانات البوصلة. أعد المحاولة.';
+
+  @override
+  String get qiblaLoading => 'جارٍ تهيئة البوصلة';
+
+  @override
+  String get qiblaRetry => 'إعادة المحاولة';
+
+  @override
+  String get qiblaAligned => 'تم الضبط بدقة — هذا هو اتجاه القبلة';
+
+  @override
+  String get qiblaPointTowardArrow => 'اتجه نحو السهم لتكون متجهًا إلى القبلة';
+
+  @override
+  String get qiblaHoldSteady => 'ثبّت الهاتف لثوانٍ... الدقة ممتازة';
+
+  @override
+  String get qiblaCalibrate => 'حرّك الهاتف على شكل 8 لتحسين دقة البوصلة';
+
+  @override
+  String get hisnTitle => 'حصن المسلم';
+
+  @override
+  String get hisnLoading => 'جارٍ تحميل الأذكار';
+
+  @override
+  String get hisnLoadFailure =>
+      'تعذّر تحميل الأذكار. تحقق من توفر البيانات ثم أعد المحاولة.';
+
+  @override
+  String get hisnEmpty => 'لا توجد أذكار للعرض حاليًا.';
+
+  @override
+  String hisnRepeatCount(int count) {
+    return 'عدد التكرارات: $count';
+  }
+
+  @override
+  String get appearanceGroup => 'تفضيلات التطبيق';
+
+  @override
+  String get appearanceTitle => 'مظهر التطبيق';
+
+  @override
+  String get appearanceDark => 'داكن';
+
+  @override
+  String get appearanceLight => 'فاتح';
+
+  @override
+  String get appearanceSystem => 'حسب النظام';
+
+  @override
+  String get appearanceIndependent =>
+      'يُحفظ المظهر فورًا وبشكل مستقل عن تعديلات الإعدادات الأخرى.';
+
+  @override
+  String get appearanceSaving => 'جارٍ حفظ المظهر…';
+
+  @override
+  String get appearanceWriteFailure =>
+      'تعذّر حفظ المظهر. لم يتغير المظهر المعروض. اختر خيارًا لإعادة المحاولة.';
+
+  @override
+  String get appearanceReadFailure =>
+      'تعذّرت استعادة المظهر. يمكنك اختيار مظهر لحفظه.';
 }

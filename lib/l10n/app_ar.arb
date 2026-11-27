@@ -168,7 +168,7 @@
   "settingsVoiceMishary": "مشاري العفاسي",
   "settingsVoiceAbdulBasit": "عبد الباسط عبد الصمد",
   "settingsVoiceHaram": "أذان الحرم",
-  "settingsPermissionsTitle": "⚠️ الصلاحيات مطلوبة",
+  "settingsPermissionsTitle": "الصلاحيات مطلوبة",
   "settingsPermissionsBothBody": "الإشعارات والجدولة الدقيقة معطلتان.\nيرجى تفعيلهما من إعدادات الجهاز.",
   "settingsPermissionsNotificationsBody": "الإشعارات معطلة.\nيرجى تفعيلها من إعدادات الجهاز.",
   "settingsPermissionsExactBody": "الجدولة الدقيقة (Exact Alarm) غير مفعلة.\nقد تتأخر الإشعارات.",
@@ -226,12 +226,42 @@
   "settingsDiagnostics": "أدوات التشخيص",
   "settingsDraftHelp": "تُطبّق خيارات الحساب والصوت والتذكير عند حفظ التعديلات. للموقع وطريقة الحساب تأكيد مستقل.",
   "settingsOffsetsDraftHelp": "التعديلات بالدقائق من −180 إلى 180. اترك الحقل فارغًا لإزالة التعديل. ارجع إلى الإعدادات لحفظ المسودة.",
+
+  "qiblaTitle": "اتجاه القبلة",
+  "qiblaPermissionRequired": "يرجى تفعيل صلاحية الموقع لتحديد اتجاه القبلة.",
+  "qiblaPermissionFailure": "تعذّر التحقق من صلاحية الموقع. أعد المحاولة.",
+  "qiblaSensorUnsupported": "هذا الجهاز لا يدعم مستشعرات البوصلة المطلوبة.",
+  "qiblaSensorFailure": "تعذّر استقبال بيانات البوصلة. أعد المحاولة.",
+  "qiblaLoading": "جارٍ تهيئة البوصلة",
+  "qiblaRetry": "إعادة المحاولة",
+  "qiblaAligned": "تم الضبط بدقة — هذا هو اتجاه القبلة",
+  "qiblaPointTowardArrow": "اتجه نحو السهم لتكون متجهًا إلى القبلة",
+  "qiblaHoldSteady": "ثبّت الهاتف لثوانٍ... الدقة ممتازة",
+  "qiblaCalibrate": "حرّك الهاتف على شكل 8 لتحسين دقة البوصلة",
+  "hisnTitle": "حصن المسلم",
+  "hisnLoading": "جارٍ تحميل الأذكار",
+  "hisnLoadFailure": "تعذّر تحميل الأذكار. تحقق من توفر البيانات ثم أعد المحاولة.",
+  "hisnEmpty": "لا توجد أذكار للعرض حاليًا.",
+  "hisnRepeatCount": "عدد التكرارات: {count}",
+  "@hisnRepeatCount": {
+    "placeholders": {
+      "count": { "type": "int" }
+    }
+  },
   "@settingsAdjustmentsCount": {
     "placeholders": {
       "count": {
         "type": "int"
       }
     }
-  }
-
+  },
+  "appearanceGroup": "تفضيلات التطبيق",
+  "appearanceTitle": "مظهر التطبيق",
+  "appearanceDark": "داكن",
+  "appearanceLight": "فاتح",
+  "appearanceSystem": "حسب النظام",
+  "appearanceIndependent": "يُحفظ المظهر فورًا وبشكل مستقل عن تعديلات الإعدادات الأخرى.",
+  "appearanceSaving": "جارٍ حفظ المظهر…",
+  "appearanceWriteFailure": "تعذّر حفظ المظهر. لم يتغير المظهر المعروض. اختر خيارًا لإعادة المحاولة.",
+  "appearanceReadFailure": "تعذّرت استعادة المظهر. يمكنك اختيار مظهر لحفظه."
 }

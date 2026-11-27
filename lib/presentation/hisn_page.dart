@@ -1,10 +1,16 @@
 import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:google_fonts/google_fonts.dart';
+import 'package:prayer_times_app/core/theme/salat_design_tokens.dart';
+import 'package:prayer_times_app/l10n/app_localizations.dart';
 
 class HisnPage extends StatefulWidget {
-  const HisnPage({super.key});
+  const HisnPage({super.key, @visibleForTesting this.loadData});
+
+  @visibleForTesting
+  final Future<String> Function()? loadData;
 
   @override
   State<HisnPage> createState() => _HisnPageState();
@@ -12,15 +18,8 @@ class HisnPage extends StatefulWidget {
 
 class _HisnPageState extends State<HisnPage> {
   List<dynamic> _hisnData = [];
-
-  Future<void> loadHisnData() async {
-    final jsonString = await rootBundle.loadString(
-      'assets/hisn_al_muslim.json',
-    );
-    setState(() {
-      _hisnData = json.decode(jsonString);
-    });
-  }
+  bool _isLoading = false;
+  bool _hasError = false;
 
   @override
   void initState() {
@@ -28,95 +27,225 @@ class _HisnPageState extends State<HisnPage> {
     loadHisnData();
   }
 
+  Future<void> loadHisnData() async {
+    if (_isLoading && !_hasError) return;
+    setState(() {
+      _isLoading = true;
+      _hasError = false;
+    });
+    try {
+      final jsonString = await (widget.loadData?.call() ??
+          rootBundle.loadString('assets/hisn_al_muslim.json'));
+      final decoded = json.decode(jsonString);
+      if (decoded is! List) throw const FormatException('Expected a list');
+      if (!mounted) return;
+      setState(() {
+        _hisnData = decoded;
+        _isLoading = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _hasError = true;
+        _isLoading = false;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
+    final tokens = context.salatTokens;
+    final palette = tokens.palette;
+    final l10n = AppLocalizations.of(context);
+
     return Scaffold(
+      backgroundColor: palette.background,
       appBar: AppBar(
-        title: Text(
-          'حصن المسلم 📖',
-          style: GoogleFonts.tajawal(
-            fontWeight: FontWeight.bold,
-            color: Colors.white,
-          ),
-        ),
-        backgroundColor: Colors.deepPurple,
+        title: Text(l10n.hisnTitle, style: tokens.pageTitle),
+        backgroundColor: palette.background,
+        foregroundColor: palette.text,
         centerTitle: true,
         elevation: 0,
+        actions: [
+          Padding(
+            padding: EdgeInsetsDirectional.only(end: tokens.space4),
+            child: Icon(
+              Icons.book_outlined,
+              color: palette.accentText,
+              size: tokens.iconRegular,
+            ),
+          ),
+        ],
       ),
       body: Stack(
         children: [
-          Opacity(
-            opacity: 0.15,
-            child: Container(
-              decoration: const BoxDecoration(
-                image: DecorationImage(
-                  image: AssetImage('assets/images/back.png'),
+          Positioned.fill(
+            child: IgnorePointer(
+              child: Opacity(
+                // Retain the existing paper texture as faint decoration only.
+                opacity: 0.06,
+                child: Image.asset(
+                  'assets/images/back.png',
                   repeat: ImageRepeat.repeat,
-                  alignment: Alignment(0.0, 0.7),
+                  alignment: const Alignment(0, 0.7),
+                  fit: BoxFit.none,
                 ),
               ),
             ),
           ),
-          _hisnData.isEmpty
-              ? const Center(child: CircularProgressIndicator())
-              : ListView.builder(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
-                  ),
-                  itemCount: _hisnData.length,
-                  itemBuilder: (context, index) {
-                    final section = _hisnData[index];
-                    return Card(
-                      color: const Color.fromARGB(
-                        255,
-                        47,
-                        46,
-                        46,
-                      ),
-                      margin: const EdgeInsets.symmetric(vertical: 8),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      elevation: 4,
-                      child: ExpansionTile(
-                        collapsedIconColor: Colors.deepPurpleAccent,
-                        iconColor: Colors.deepPurpleAccent,
-                        title: Text(
-                          section['title'],
-                          style: GoogleFonts.tajawal(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                            color: Colors.white,
-                          ),
-                        ),
-                        children: (section['azkar'] as List).map((zekr) {
-                          return ListTile(
-                            title: Text(
-                              zekr['text'],
-                              textAlign: TextAlign.right,
-                              style: GoogleFonts.tajawal(
-                                fontSize: 17,
-                                color: Colors.white.withOpacity(0.9),
-                                height: 1.6,
-                              ),
-                            ),
-                            subtitle: Text(
-                              "عدد التكرارات: ${zekr['repeat']}",
-                              textAlign: TextAlign.right,
-                              style: GoogleFonts.tajawal(
-                                fontSize: 15,
-                                color: Colors.deepPurpleAccent.shade100,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          );
-                        }).toList(),
-                      ),
-                    );
-                  },
+          if (_isLoading)
+            Center(
+              child: Semantics(
+                label: l10n.hisnLoading,
+                child: CircularProgressIndicator(
+                  key: const ValueKey<String>('hisn-loading'),
+                  color: palette.accentText,
                 ),
+              ),
+            )
+          else if (_hasError)
+            _StatusMessage(
+              key: const ValueKey<String>('hisn-error'),
+              message: l10n.hisnLoadFailure,
+            )
+          else if (_hisnData.isEmpty)
+            _StatusMessage(
+              key: const ValueKey<String>('hisn-empty'),
+              message: l10n.hisnEmpty,
+            )
+          else
+            LayoutBuilder(
+              builder: (context, constraints) => Center(
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: constraints.maxWidth >= 700
+                        ? 760
+                        : constraints.maxWidth,
+                  ),
+                  child: ListView.builder(
+                    key: const ValueKey<String>('hisn-category-list'),
+                    padding: EdgeInsets.symmetric(
+                      horizontal: tokens.space4,
+                      vertical: tokens.space3,
+                    ),
+                    itemCount: _hisnData.length,
+                    itemBuilder: (context, index) {
+                      final section = _hisnData[index] as Map<String, dynamic>;
+                      final azkar = section['azkar'] as List<dynamic>;
+                      return Card(
+                        key: ValueKey<String>('hisn-category-$index'),
+                        color: palette.surface,
+                        margin: EdgeInsets.symmetric(vertical: tokens.space2),
+                        shape: RoundedRectangleBorder(
+                          borderRadius:
+                              BorderRadius.circular(tokens.radiusControl),
+                          side: BorderSide(color: palette.outline),
+                        ),
+                        elevation: 0,
+                        clipBehavior: Clip.antiAlias,
+                        child: ExpansionTile(
+                          key: PageStorageKey<String>('hisn-section-$index'),
+                          collapsedIconColor: palette.accentText,
+                          iconColor: palette.accentText,
+                          tilePadding:
+                              EdgeInsets.symmetric(horizontal: tokens.space4),
+                          childrenPadding:
+                              EdgeInsets.only(bottom: tokens.space2),
+                          title: Text(
+                            section['title'] as String,
+                            style: tokens.actionLabel,
+                          ),
+                          children: [
+                            for (var itemIndex = 0;
+                                itemIndex < azkar.length;
+                                itemIndex++)
+                              _DhikrTile(
+                                key: ValueKey<String>(
+                                    'hisn-dhikr-$index-$itemIndex'),
+                                text: (azkar[itemIndex]
+                                    as Map<String, dynamic>)['text'] as String,
+                                repeatLabel: l10n.hisnRepeatCount(
+                                  (azkar[itemIndex]
+                                      as Map<String, dynamic>)['repeat'] as int,
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
         ],
+      ),
+    );
+  }
+}
+
+class _DhikrTile extends StatelessWidget {
+  const _DhikrTile({
+    required this.text,
+    required this.repeatLabel,
+    super.key,
+  });
+
+  final String text;
+  final String repeatLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.salatTokens;
+    return ListTile(
+      title: Text(
+        text,
+        textAlign: TextAlign.right,
+        style: GoogleFonts.tajawal(
+          fontSize: 17,
+          color: tokens.palette.text,
+          height: 1.6,
+        ),
+      ),
+      subtitle: Text(
+        repeatLabel,
+        textAlign: TextAlign.right,
+        style: GoogleFonts.tajawal(
+          fontSize: 15,
+          color: tokens.palette.accentText,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+    );
+  }
+}
+
+class _StatusMessage extends StatelessWidget {
+  const _StatusMessage({
+    required this.message,
+    super.key,
+  });
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.salatTokens;
+    return Center(
+      child: SingleChildScrollView(
+        padding: EdgeInsets.all(tokens.space6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.book_outlined,
+                size: 44, color: tokens.palette.accentText),
+            SizedBox(height: tokens.space3),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: tokens.body.copyWith(color: tokens.palette.text),
+            ),
+          ],
+        ),
       ),
     );
   }

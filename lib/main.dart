@@ -12,7 +12,9 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:prayer_times_app/data/services/local_timezone.dart';
 import 'package:prayer_times_app/data/services/prayer_background_work.dart';
 import 'package:prayer_times_app/data/services/timezone_boundary_license.dart';
-import 'package:prayer_times_app/core/theme/salat_design_tokens.dart';
+import 'package:prayer_times_app/core/theme/salat_theme.dart';
+import 'package:prayer_times_app/core/theme/appearance_controller.dart';
+import 'package:prayer_times_app/core/theme/appearance_preference.dart';
 import 'package:prayer_times_app/l10n/app_localizations.dart';
 import 'package:prayer_times_app/presentation/home_page.dart';
 
@@ -50,46 +52,47 @@ Future<void> main() async {
     }
   }
 
+  final appearance = await AppearanceController.load(
+    SharedPreferencesAppearanceStore(),
+  );
+  // The existing ProviderScope owns and disposes the restored controller.
+  // Keep this widget stable across ScreenUtil rebuilds.
+  final app = ProviderScope(
+    overrides: [appearanceControllerProvider.overrideWith((ref) => appearance)],
+    child: const PrayerApp(),
+  );
   runApp(
     ScreenUtilInit(
       designSize: const Size(390, 844),
       minTextAdapt: true,
       splitScreenMode: true,
-      builder: (context, child) => const ProviderScope(child: PrayerApp()),
+      builder: (context, child) => app,
     ),
   );
 }
 
-class PrayerApp extends StatelessWidget {
+class PrayerApp extends ConsumerWidget {
   const PrayerApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final tajawalTheme = GoogleFonts.tajawalTextTheme(
-      Theme.of(context).textTheme,
+  Widget build(BuildContext context, WidgetRef ref) {
+    final preference = ref.watch(
+      appearanceControllerProvider
+          .select((controller) => controller.preference),
     );
-
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: 'أوقات الصلاة',
       locale: const Locale('ar', 'SA'),
       supportedLocales: const [Locale('ar', 'SA')],
       localizationsDelegates: AppLocalizations.localizationsDelegates,
-      theme: ThemeData.dark().copyWith(
-        scaffoldBackgroundColor: Colors.transparent,
-        primaryColor: Colors.tealAccent,
-        textTheme: tajawalTheme.copyWith(
-          bodyLarge: const TextStyle(color: Color.fromARGB(222, 255, 255, 255)),
-          titleLarge: tajawalTheme.titleLarge?.copyWith(
-            color: Colors.white,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-        useMaterial3: true,
-        extensions: const <ThemeExtension<dynamic>>[
-          SalatDesignTokens.dark,
-        ],
-      ),
+      theme: SalatTheme.light(),
+      darkTheme: SalatTheme.dark(),
+      themeMode: switch (preference) {
+        AppearancePreference.dark => ThemeMode.dark,
+        AppearancePreference.light => ThemeMode.light,
+        AppearancePreference.system => ThemeMode.system,
+      },
       home: const HomePage(),
     );
   }

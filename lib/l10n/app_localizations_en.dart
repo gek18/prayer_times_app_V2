@@ -537,7 +537,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsVoiceHaram => 'Adhan from Al-Haram';
 
   @override
-  String get settingsPermissionsTitle => '⚠️ Permissions required';
+  String get settingsPermissionsTitle => 'Permissions required';
 
   @override
   String get settingsPermissionsBothBody =>
@@ -694,4 +694,91 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get settingsOffsetsDraftHelp =>
       'Adjustments are in minutes from −180 to 180. Leave a field empty to remove its adjustment. Return to Settings to save your draft.';
+
+  @override
+  String get qiblaTitle => 'Qibla direction';
+
+  @override
+  String get qiblaPermissionRequired =>
+      'Allow location access to find the Qibla direction.';
+
+  @override
+  String get qiblaPermissionFailure =>
+      'Could not check location access. Try again.';
+
+  @override
+  String get qiblaSensorUnsupported =>
+      'This device does not support the required compass sensors.';
+
+  @override
+  String get qiblaSensorFailure =>
+      'Compass data could not be received. Try again.';
+
+  @override
+  String get qiblaLoading => 'Preparing the compass';
+
+  @override
+  String get qiblaRetry => 'Try again';
+
+  @override
+  String get qiblaAligned => 'Aligned — this is the Qibla direction';
+
+  @override
+  String get qiblaPointTowardArrow => 'Turn toward the arrow to face the Qibla';
+
+  @override
+  String get qiblaHoldSteady =>
+      'Hold the phone steady for a few seconds. Accuracy is excellent.';
+
+  @override
+  String get qiblaCalibrate =>
+      'Move the phone in a figure eight to improve compass accuracy.';
+
+  @override
+  String get hisnTitle => 'Hisn al-Muslim';
+
+  @override
+  String get hisnLoading => 'Loading supplications';
+
+  @override
+  String get hisnLoadFailure =>
+      'Could not load the supplications. Check that the data is available and try again.';
+
+  @override
+  String get hisnEmpty => 'There are no supplications to show right now.';
+
+  @override
+  String hisnRepeatCount(int count) {
+    return 'Repeat count: $count';
+  }
+
+  @override
+  String get appearanceGroup => 'App preferences';
+
+  @override
+  String get appearanceTitle => 'Appearance';
+
+  @override
+  String get appearanceDark => 'Dark';
+
+  @override
+  String get appearanceLight => 'Light';
+
+  @override
+  String get appearanceSystem => 'Follow system';
+
+  @override
+  String get appearanceIndependent =>
+      'Appearance saves immediately, independently of other Settings edits.';
+
+  @override
+  String get appearanceSaving => 'Saving appearance…';
+
+  @override
+  String get appearanceWriteFailure =>
+      'Could not save appearance. Your displayed preference is unchanged. Select an option to try again.';
+
+  @override
+  String get appearanceReadFailure =>
+      'Could not restore appearance. You can select a preference to save it.';
 }

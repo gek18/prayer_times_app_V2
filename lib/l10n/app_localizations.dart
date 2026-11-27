@@ -1020,7 +1020,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsPermissionsTitle.
   ///
   /// In en, this message translates to:
-  /// **'⚠️ Permissions required'**
+  /// **'Permissions required'**
   String get settingsPermissionsTitle;
 
   /// No description provided for @settingsPermissionsBothBody.
@@ -1292,6 +1292,156 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Adjustments are in minutes from −180 to 180. Leave a field empty to remove its adjustment. Return to Settings to save your draft.'**
   String get settingsOffsetsDraftHelp;
+
+  /// No description provided for @qiblaTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Qibla direction'**
+  String get qiblaTitle;
+
+  /// No description provided for @qiblaPermissionRequired.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow location access to find the Qibla direction.'**
+  String get qiblaPermissionRequired;
+
+  /// No description provided for @qiblaPermissionFailure.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not check location access. Try again.'**
+  String get qiblaPermissionFailure;
+
+  /// No description provided for @qiblaSensorUnsupported.
+  ///
+  /// In en, this message translates to:
+  /// **'This device does not support the required compass sensors.'**
+  String get qiblaSensorUnsupported;
+
+  /// No description provided for @qiblaSensorFailure.
+  ///
+  /// In en, this message translates to:
+  /// **'Compass data could not be received. Try again.'**
+  String get qiblaSensorFailure;
+
+  /// No description provided for @qiblaLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Preparing the compass'**
+  String get qiblaLoading;
+
+  /// No description provided for @qiblaRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get qiblaRetry;
+
+  /// No description provided for @qiblaAligned.
+  ///
+  /// In en, this message translates to:
+  /// **'Aligned — this is the Qibla direction'**
+  String get qiblaAligned;
+
+  /// No description provided for @qiblaPointTowardArrow.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn toward the arrow to face the Qibla'**
+  String get qiblaPointTowardArrow;
+
+  /// No description provided for @qiblaHoldSteady.
+  ///
+  /// In en, this message translates to:
+  /// **'Hold the phone steady for a few seconds. Accuracy is excellent.'**
+  String get qiblaHoldSteady;
+
+  /// No description provided for @qiblaCalibrate.
+  ///
+  /// In en, this message translates to:
+  /// **'Move the phone in a figure eight to improve compass accuracy.'**
+  String get qiblaCalibrate;
+
+  /// No description provided for @hisnTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Hisn al-Muslim'**
+  String get hisnTitle;
+
+  /// No description provided for @hisnLoading.
+  ///
+  /// In en, this message translates to:
+  /// **'Loading supplications'**
+  String get hisnLoading;
+
+  /// No description provided for @hisnLoadFailure.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not load the supplications. Check that the data is available and try again.'**
+  String get hisnLoadFailure;
+
+  /// No description provided for @hisnEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'There are no supplications to show right now.'**
+  String get hisnEmpty;
+
+  /// No description provided for @hisnRepeatCount.
+  ///
+  /// In en, this message translates to:
+  /// **'Repeat count: {count}'**
+  String hisnRepeatCount(int count);
+
+  /// No description provided for @appearanceGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'App preferences'**
+  String get appearanceGroup;
+
+  /// No description provided for @appearanceTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Appearance'**
+  String get appearanceTitle;
+
+  /// No description provided for @appearanceDark.
+  ///
+  /// In en, this message translates to:
+  /// **'Dark'**
+  String get appearanceDark;
+
+  /// No description provided for @appearanceLight.
+  ///
+  /// In en, this message translates to:
+  /// **'Light'**
+  String get appearanceLight;
+
+  /// No description provided for @appearanceSystem.
+  ///
+  /// In en, this message translates to:
+  /// **'Follow system'**
+  String get appearanceSystem;
+
+  /// No description provided for @appearanceIndependent.
+  ///
+  /// In en, this message translates to:
+  /// **'Appearance saves immediately, independently of other Settings edits.'**
+  String get appearanceIndependent;
+
+  /// No description provided for @appearanceSaving.
+  ///
+  /// In en, this message translates to:
+  /// **'Saving appearance…'**
+  String get appearanceSaving;
+
+  /// No description provided for @appearanceWriteFailure.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not save appearance. Your displayed preference is unchanged. Select an option to try again.'**
+  String get appearanceWriteFailure;
+
+  /// No description provided for @appearanceReadFailure.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not restore appearance. You can select a preference to save it.'**
+  String get appearanceReadFailure;
 }
 
 class _AppLocalizationsDelegate

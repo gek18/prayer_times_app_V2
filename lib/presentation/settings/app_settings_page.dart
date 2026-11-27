@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'settings_widgets.dart';
+import 'appearance_settings.dart';
 import 'package:prayer_times_app/presentation/widgets/location_flow_widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -370,6 +371,8 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
     final offsetsCount =
         _offsets.values.where((c) => c.text.trim().isNotEmpty).length;
     return SettingsScaffold(title: l.settingsTitle, children: [
+      const AppearanceSettings(),
+      SizedBox(height: t.space6),
       SettingsGroup(title: l.settingsLocationCalculation, children: [
         SettingsRow(
             key: const ValueKey('settings-location-entry'),
