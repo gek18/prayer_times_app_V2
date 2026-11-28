@@ -7,6 +7,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:prayer_times_app/core/theme/salat_design_tokens.dart';
 import 'package:prayer_times_app/data/repositories/location_repository.dart';
 import 'package:prayer_times_app/data/services/notification_service.dart';
@@ -73,6 +74,8 @@ class _LocationRepository extends LocationRepository {
   _LocationRepository() : applied = _istanbul;
 
   LocationData applied;
+  bool noCache = false;
+  Completer<LocationData>? pendingCurrent;
   final List<LocationData> candidates = const [_london, _paris];
   int currentResolutions = 0;
   int candidateResolutions = 0;
@@ -86,7 +89,7 @@ class _LocationRepository extends LocationRepository {
   Completer<void>? pendingPersistence;
 
   @override
-  Future<LocationData?> loadCachedLocation() async => applied;
+  Future<LocationData?> loadCachedLocation() async => noCache ? null : applied;
 
   @override
   Future<LocationData> resolveCurrentLocation({
@@ -96,6 +99,7 @@ class _LocationRepository extends LocationRepository {
   }) async {
     if (!forceFresh) return applied;
     currentResolutions++;
+    if (pendingCurrent != null) return pendingCurrent!.future;
     if (failCurrentResolution) throw StateError('Permission denied');
     return failPreparationByInvalidCandidate
         ? const LocationData(
@@ -187,7 +191,7 @@ Future<_Harness> _pumpOverview(
   for (var i = 0; i < 12 && viewModel.dayResult == null; i++) {
     await tester.pump(const Duration(milliseconds: 20));
   }
-  expect(viewModel.dayResult, isNotNull);
+  expect(viewModel.dayResult, repo.noCache ? isNull : isNotNull);
   await tester.pumpAndSettle();
   return _Harness(
     repository: repo,
@@ -270,12 +274,218 @@ Widget _app(
 void main() {
   final screenshotDirectory =
       Platform.environment['SALAT_LOCATION_SCREENSHOT_DIR'];
+  for (final locale in [const Locale('en'), const Locale('ar')]) {
+    testWidgets(
+        'D06 first manual review ${locale.languageCode} shows proposed times only and cancels',
+        (tester) async {
+      final repo = _LocationRepository()
+        ..noCache = true
+        ..failCurrentResolution = true;
+      final h = await _pumpOverview(tester, repository: repo, locale: locale);
+      await _openSearch(tester);
+      await _searchAndSelect(tester, 'London', _london);
+      await _continue(tester);
+      final l10n = AppLocalizations.of(
+          tester.element(find.byType(LocationImpactReviewPage)));
+      expect(find.text(l10n.locationFirstReviewTitle), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('first-location-timetable')),
+          findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('location-prayer-comparison')),
+          findsNothing);
+      expect(find.text(l10n.locationReviewCurrent), findsNothing);
+      expect(find.text(l10n.locationMethodUnchanged), findsNothing);
+      expect(find.text(l10n.locationCompareCurrent), findsNothing);
+      for (final label in [
+        l10n.prayerNameFajr,
+        l10n.prayerNameSunrise,
+        l10n.prayerNameDhuhr,
+        l10n.prayerNameAsr,
+        l10n.prayerNameMaghrib,
+        l10n.prayerNameIsha
+      ]) {
+        expect(find.text(label), findsOneWidget);
+      }
+      expect(find.text('Europe/London'), findsOneWidget);
+      final preview = tester
+          .widget<LocationImpactReviewPage>(
+              find.byType(LocationImpactReviewPage))
+          .preview;
+      expect(find.text(l10n.prayerMethodMwl), findsOneWidget);
+      for (final event in PrayerEvent.values) {
+        final local = timezone.TZDateTime.from(
+            preview.proposedDay.timeFor(event)!,
+            timezone.getLocation('Europe/London'));
+        expect(
+            find.descendant(
+                of: find
+                    .byKey(const ValueKey<String>('first-location-timetable')),
+                matching: find
+                    .text(DateFormat.jm(locale.languageCode).format(local))),
+            findsWidgets);
+      }
+      expect(repo.persistCalls, 0);
+      expect(h.notifications.schedules, 0);
+      final output =
+          Platform.environment['SALAT_FIRST_LOCATION_SCREENSHOT_DIR'];
+      if (output != null) {
+        await tester.runAsync(() => Directory(output).create(recursive: true));
+        await _capture(tester, Directory(output),
+            size: const Size(430, 1500),
+            name: 'first-location-${locale.languageCode}.png');
+      }
+      await tester
+          .ensureVisible(find.byKey(const ValueKey<String>('location-cancel')));
+      await tester.tap(find.byKey(const ValueKey<String>('location-cancel')));
+      await tester.pumpAndSettle();
+      expect(find.byType(LocationImpactReviewPage), findsNothing);
+      expect(repo.persistCalls, 0);
+      expect(h.viewModel.dayResult, isNull);
+      expect(h.notifications.schedules, 0);
+      expect((await SharedPreferences.getInstance()).getKeys(),
+          {'preserve-setting'});
+      await _dispose(tester, h);
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+  }
+
+  testWidgets('D06 GPS retry opens first review and confirms explicitly',
+      (tester) async {
+    final repo = _LocationRepository()
+      ..noCache = true
+      ..failCurrentResolution = true;
+    final h = await _pumpOverview(tester, repository: repo);
+    repo.failCurrentResolution = false;
+    await tester
+        .tap(find.byKey(const ValueKey<String>('location-use-current')));
+    await tester.pumpAndSettle();
+    expect(find.byType(LocationImpactReviewPage), findsOneWidget);
+    expect(repo.persistCalls, 0);
+    await tester.ensureVisible(
+        find.byKey(const ValueKey<String>('location-confirm-apply')));
+    await tester
+        .tap(find.byKey(const ValueKey<String>('location-confirm-apply')));
+    await tester.pumpAndSettle();
+    expect(repo.persistCalls, 1);
+    expect(h.viewModel.city, _ankara.city);
+    expect(find.byType(LocationImpactReviewPage), findsNothing);
+    await _dispose(tester, h);
+  });
+
+  testWidgets(
+      'D06 first review changes to existing comparison before a second confirm',
+      (tester) async {
+    final repo = _LocationRepository()
+      ..noCache = true
+      ..failCurrentResolution = true;
+    final h = await _pumpOverview(tester, repository: repo);
+    await _openSearch(tester);
+    await _searchAndSelect(tester, 'London', _london);
+    await _continue(tester);
+    await h.viewModel.applyLocationCandidate(_ankara);
+    await tester.ensureVisible(
+        find.byKey(const ValueKey<String>('location-confirm-apply')));
+    await tester
+        .tap(find.byKey(const ValueKey<String>('location-confirm-apply')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey<String>('first-location-timetable')),
+        findsNothing);
+    expect(find.byKey(const ValueKey<String>('location-prayer-comparison')),
+        findsOneWidget);
+    expect(repo.persistCalls, 1);
+    expect(h.viewModel.city, _ankara.city);
+    final output = Platform.environment['SALAT_FIRST_LOCATION_SCREENSHOT_DIR'];
+    if (output != null) {
+      await tester.runAsync(() => Directory(output).create(recursive: true));
+      await tester.drag(
+          find.byType(SingleChildScrollView).last, const Offset(0, 2000));
+      await _capture(tester, Directory(output),
+          size: const Size(430, 1600),
+          name: 'existing-location-refreshed-ar.png');
+    }
+    await tester.ensureVisible(
+        find.byKey(const ValueKey<String>('location-confirm-apply')));
+    await tester
+        .tap(find.byKey(const ValueKey<String>('location-confirm-apply')));
+    await tester.pumpAndSettle();
+    expect(repo.persistCalls, 2);
+    expect(h.viewModel.city, _london.city);
+    await _dispose(tester, h);
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
+
+  testWidgets('D06 dismissed review ignores late persistence completion',
+      (tester) async {
+    final repo = _LocationRepository()
+      ..noCache = true
+      ..failCurrentResolution = true;
+    final h = await _pumpOverview(tester, repository: repo);
+    await _openSearch(tester);
+    await _searchAndSelect(tester, 'London', _london);
+    await _continue(tester);
+    repo.pendingPersistence = Completer<void>();
+    await tester.ensureVisible(
+        find.byKey(const ValueKey<String>('location-confirm-apply')));
+    await tester
+        .tap(find.byKey(const ValueKey<String>('location-confirm-apply')));
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox.shrink());
+    repo.pendingPersistence!.complete();
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(repo.persistCalls, 1);
+    expect(h.viewModel.city, _london.city);
+    h.viewModel.dispose();
+    await tester.pump();
+  });
+
+  testWidgets('D06 first review fits narrow Arabic layout with enlarged text',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 720);
+    tester.view.devicePixelRatio = 1;
+    final repo = _LocationRepository()
+      ..noCache = true
+      ..failCurrentResolution = true;
+    final h = await _pumpOverview(tester, repository: repo, textScale: 2);
+    await _openSearch(tester);
+    await _searchAndSelect(tester, 'London', _london);
+    await _continue(tester);
+    await tester.ensureVisible(
+        find.byKey(const ValueKey<String>('location-confirm-apply')));
+    expect(tester.takeException(), isNull);
+    await _dispose(tester, h);
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+  });
+
+  testWidgets('D06 dismissed selection ignores late GPS resolution',
+      (tester) async {
+    final repo = _LocationRepository()
+      ..noCache = true
+      ..failCurrentResolution = true;
+    final h = await _pumpOverview(tester, repository: repo);
+    repo.pendingCurrent = Completer<LocationData>();
+    await tester
+        .tap(find.byKey(const ValueKey<String>('location-use-current')));
+    await tester.pump();
+    await tester.pumpWidget(const SizedBox.shrink());
+    repo.pendingCurrent!.complete(_ankara);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(repo.persistCalls, 0);
+    expect(h.viewModel.dayResult, isNull);
+    expect(h.notifications.schedules, 0);
+    h.viewModel.dispose();
+    await tester.pump();
+  });
 
   setUpAll(() async {
     timezone_data.initializeTimeZones();
     timezone.setLocalLocation(timezone.getLocation('Europe/Istanbul'));
     GoogleFonts.config.allowRuntimeFetching = false;
-    if (screenshotDirectory != null && screenshotDirectory.isNotEmpty) {
+    if ((screenshotDirectory != null && screenshotDirectory.isNotEmpty) ||
+        Platform.environment['SALAT_FIRST_LOCATION_SCREENSHOT_DIR'] != null) {
       final materialIcons = FontLoader('MaterialIcons');
       materialIcons.addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
       await materialIcons.load();
@@ -648,7 +858,7 @@ void main() {
     final harness = await _pumpOverview(tester);
     final schedules = harness.notifications.schedules;
     final preview = await harness.viewModel.prepareLocationImpact(_paris);
-    expect(preview.currentDay.profile.method, PrayerMethod.turkey);
+    expect(preview.currentDay!.profile.method, PrayerMethod.turkey);
     expect(preview.proposedDay.profile.method, PrayerMethod.muslimWorldLeague);
     expect(preview.isAutomaticMethod, isTrue);
     expect(preview.timezonesDiffer, isTrue);
@@ -656,10 +866,10 @@ void main() {
     expect(preview.proposedMethodName, isNotEmpty);
     final expectedCurrent =
         const AdhanPrayerCalculationEngine().calculatePartial(
-      coordinates: preview.currentDay.coordinates,
+      coordinates: preview.currentDay!.coordinates,
       date: preview.comparisonDate,
-      zoneId: preview.currentDay.zoneId,
-      profile: preview.currentDay.profile,
+      zoneId: preview.currentDay!.zoneId,
+      profile: preview.currentDay!.profile,
     );
     final expectedProposed =
         const AdhanPrayerCalculationEngine().calculatePartial(
@@ -670,7 +880,7 @@ void main() {
     );
     for (final event in PrayerEvent.values) {
       expect(
-        preview.currentDay.timeFor(event),
+        preview.currentDay!.timeFor(event),
         expectedCurrent.timeFor(event),
       );
       expect(
@@ -679,7 +889,7 @@ void main() {
       );
     }
     final comparison = PrayerTimeComparisonData.fromDays(
-      current: preview.currentDay,
+      current: preview.currentDay!,
       proposed: preview.proposedDay,
       comparisonDate: preview.comparisonDate,
       localeName: 'ar',
@@ -711,7 +921,7 @@ void main() {
     expect(preview.isDayBoundary, isTrue);
     expect(preview.timezonesDiffer, isTrue);
     expect(preview.comparisonDate, DateTime.utc(2026, 1, 1));
-    expect(preview.currentDay.date, DateTime.utc(2026, 1, 1));
+    expect(preview.currentDay!.date, DateTime.utc(2026, 1, 1));
     expect(preview.proposedDay.date, DateTime.utc(2026, 1, 1));
     expect(repository.persistCalls, 0);
     expect(notifications.schedules, schedules);

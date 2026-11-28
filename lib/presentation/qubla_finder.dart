@@ -14,6 +14,8 @@ class QiblaFinder extends StatefulWidget {
     @visibleForTesting this.requestLocationPermission,
     @visibleForTesting this.directionStream,
     @visibleForTesting this.sensorSupported,
+    @visibleForTesting this.sensorSupportCheck,
+    @visibleForTesting this.rotationControllerBuilder,
   });
 
   @visibleForTesting
@@ -24,6 +26,13 @@ class QiblaFinder extends StatefulWidget {
 
   @visibleForTesting
   final bool? sensorSupported;
+
+  @visibleForTesting
+  final Future<bool?> Function()? sensorSupportCheck;
+
+  @visibleForTesting
+  final AnimationController Function(TickerProvider vsync)?
+      rotationControllerBuilder;
 
   @override
   State<QiblaFinder> createState() => _QiblaFinderState();
@@ -37,6 +46,9 @@ class _QiblaFinderState extends State<QiblaFinder>
   bool _streamReady = false;
   bool _permissionRequestFailed = false;
   bool _sensorStreamFailed = false;
+  Future<void>? _initialization;
+  int _initializationGeneration = 0;
+  late TargetPlatform _platform;
 
   double _angle = 0;
   double _smoothedAngle = 0;
@@ -47,22 +59,30 @@ class _QiblaFinderState extends State<QiblaFinder>
   static const double toleranceDeg = 3;
 
   late AnimationController _rotateCtrl;
+  late CurvedAnimation _rotationCurve;
   late Animation<double> _rotationAnim;
   double _prevRad = 0;
 
   late AnimationController _pulseCtrl;
+  late CurvedAnimation _pulseCurve;
   late Animation<double> _pulseScale;
   late Animation<double> _pulseOpacity;
 
   bool _alignedPreviously = false;
+  bool _aligned = false;
 
   @override
   void initState() {
     super.initState();
 
-    _rotateCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 250),
+    _rotateCtrl = widget.rotationControllerBuilder?.call(this) ??
+        AnimationController(
+          vsync: this,
+          duration: const Duration(milliseconds: 250),
+        );
+    _rotationCurve = CurvedAnimation(
+      parent: _rotateCtrl,
+      curve: Curves.easeOut,
     );
 
     _pulseCtrl = AnimationController(
@@ -70,32 +90,45 @@ class _QiblaFinderState extends State<QiblaFinder>
       duration: const Duration(milliseconds: 1200),
     )..repeat(reverse: true);
 
+    _pulseCurve = CurvedAnimation(
+      parent: _pulseCtrl,
+      curve: Curves.easeInOut,
+    );
     _pulseScale = Tween<double>(
       begin: 0.85,
       end: 1.15,
-    ).animate(CurvedAnimation(parent: _pulseCtrl, curve: Curves.easeInOut));
+    ).animate(_pulseCurve);
 
     _pulseOpacity = Tween<double>(
       begin: 0.25,
       end: 0.75,
-    ).animate(CurvedAnimation(parent: _pulseCtrl, curve: Curves.easeInOut));
+    ).animate(_pulseCurve);
 
     _initialize();
   }
 
-  Future<void> _requestPermissions() async {
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _platform = Theme.of(context).platform;
+  }
+
+  bool _isCurrentInitialization(int generation) =>
+      mounted && generation == _initializationGeneration;
+
+  Future<void> _requestPermissions(int generation) async {
     try {
       final injectedRequest = widget.requestLocationPermission;
       final granted = injectedRequest == null
           ? (await Permission.locationWhenInUse.request()).isGranted
           : await injectedRequest();
-      if (!mounted) return;
+      if (!_isCurrentInitialization(generation)) return;
       setState(() {
         _locationGranted = granted;
         _permissionRequestFailed = false;
       });
     } catch (_) {
-      if (!mounted) return;
+      if (!_isCurrentInitialization(generation)) return;
       setState(() {
         _locationGranted = false;
         _permissionRequestFailed = true;
@@ -103,37 +136,68 @@ class _QiblaFinderState extends State<QiblaFinder>
     }
   }
 
-  Future<void> _initialize() async {
+  Future<void> _initialize() {
+    final active = _initialization;
+    if (active != null) return active;
+
+    final generation = ++_initializationGeneration;
+    final attempt = _initializeAttempt(generation);
+    late final Future<void> coordinated;
+    coordinated = attempt.whenComplete(() {
+      if (identical(_initialization, coordinated)) _initialization = null;
+    });
+    _initialization = coordinated;
+    return coordinated;
+  }
+
+  Future<void> _initializeAttempt(int generation) async {
     _sensorStreamFailed = false;
-    await _requestPermissions();
-    if (!mounted) return;
+    await _requestPermissions(generation);
+    if (!_isCurrentInitialization(generation)) return;
     if (!_locationGranted) {
       setState(() {});
       return;
     }
 
-    if (widget.sensorSupported != null) {
-      _sensorSupported = widget.sensorSupported!;
-    } else if (widget.directionStream == null &&
-        Theme.of(context).platform == TargetPlatform.android) {
-      final supported = await FlutterQiblah.androidDeviceSensorSupport();
-      _sensorSupported = supported ?? true;
-    } else {
-      _sensorSupported = true;
-    }
+    try {
+      bool? supported;
+      final supportCheck = widget.sensorSupportCheck;
+      if (supportCheck != null) {
+        supported = await supportCheck();
+      } else if (widget.sensorSupported != null) {
+        supported = widget.sensorSupported;
+      } else if (widget.directionStream == null &&
+          _platform == TargetPlatform.android) {
+        supported = await FlutterQiblah.androidDeviceSensorSupport();
+      } else {
+        supported = true;
+      }
+      if (!_isCurrentInitialization(generation)) return;
 
-    if (_sensorSupported) {
-      _listenQiblah(widget.directionStream);
-    } else {
-      setState(() {});
+      _sensorSupported = supported ?? true;
+      if (_sensorSupported) {
+        await _listenQiblah(widget.directionStream, generation);
+      } else if (_isCurrentInitialization(generation)) {
+        setState(() {});
+      }
+    } catch (_) {
+      if (!_isCurrentInitialization(generation)) return;
+      setState(() => _sensorStreamFailed = true);
     }
   }
 
-  void _listenQiblah([Stream<QiblahDirection>? directionStream]) {
-    _subscription?.cancel();
+  Future<void> _listenQiblah(
+    Stream<QiblahDirection>? directionStream,
+    int generation,
+  ) async {
+    final previous = _subscription;
+    _subscription = null;
+    await previous?.cancel();
+    if (!_isCurrentInitialization(generation)) return;
 
     _subscription = (directionStream ?? FlutterQiblah.qiblahStream).listen(
       (q) {
+        if (!_isCurrentInitialization(generation)) return;
         double raw = (q.qiblah % 360 + 360) % 360;
 
         if (raw.isNaN) return;
@@ -149,21 +213,26 @@ class _QiblaFinderState extends State<QiblaFinder>
 
         _animateNeedle();
 
-        if (!_streamReady) setState(() => _streamReady = true);
-
         final aligned = _isAligned(_angle, toleranceDeg);
+        final alignmentChanged = aligned != _aligned;
+        _aligned = aligned;
 
         if (aligned && !_alignedPreviously) {
           HapticFeedback.mediumImpact();
         }
 
         _alignedPreviously = aligned;
+        if (!_streamReady || alignmentChanged) {
+          setState(() => _streamReady = true);
+        }
       },
       onError: (Object _) {
-        if (mounted) setState(() => _sensorStreamFailed = true);
+        if (_isCurrentInitialization(generation)) {
+          setState(() => _sensorStreamFailed = true);
+        }
       },
       onDone: () {
-        if (mounted && !_streamReady) {
+        if (_isCurrentInitialization(generation) && !_streamReady) {
           setState(() => _sensorStreamFailed = true);
         }
       },
@@ -176,7 +245,7 @@ class _QiblaFinderState extends State<QiblaFinder>
     _rotationAnim = Tween<double>(
       begin: _prevRad,
       end: targetRad,
-    ).animate(CurvedAnimation(parent: _rotateCtrl, curve: Curves.easeOut));
+    ).animate(_rotationCurve);
 
     _rotateCtrl.forward(from: 0);
     _prevRad = targetRad;
@@ -184,9 +253,13 @@ class _QiblaFinderState extends State<QiblaFinder>
 
   @override
   void dispose() {
-    _subscription?.cancel();
+    _initializationGeneration++;
+    final subscription = _subscription;
     _subscription = null;
+    if (subscription != null) unawaited(subscription.cancel());
+    _rotationCurve.dispose();
     _rotateCtrl.dispose();
+    _pulseCurve.dispose();
     _pulseCtrl.dispose();
     super.dispose();
   }
@@ -300,7 +373,7 @@ class _QiblaFinderState extends State<QiblaFinder>
     final tokens = context.salatTokens;
     final l10n = AppLocalizations.of(context);
     final compassSize = min(size.width * 0.78, 330.0);
-    final aligned = _isAligned(_angle, toleranceDeg);
+    final aligned = _aligned;
 
     return LayoutBuilder(
       builder: (context, constraints) => SingleChildScrollView(
@@ -341,6 +414,7 @@ class _QiblaFinderState extends State<QiblaFinder>
                     child: AnimatedBuilder(
                       animation: _rotateCtrl,
                       builder: (_, child) => Transform.rotate(
+                        key: const ValueKey<String>('qibla-needle-rotation'),
                         angle: _rotationAnim.value,
                         alignment: Alignment.center,
                         child: child,
@@ -377,6 +451,8 @@ class _QiblaFinderState extends State<QiblaFinder>
                             ),
                             if (aligned)
                               AnimatedBuilder(
+                                key: const ValueKey<String>(
+                                    'qibla-alignment-pulse'),
                                 animation: _pulseCtrl,
                                 builder: (_, __) => Transform.scale(
                                   scale: _pulseScale.value,

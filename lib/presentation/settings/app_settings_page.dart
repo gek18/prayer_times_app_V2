@@ -4,7 +4,6 @@ import 'settings_widgets.dart';
 import 'appearance_settings.dart';
 import 'package:prayer_times_app/presentation/widgets/location_flow_widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:prayer_times_app/data/services/notification_service.dart';
 import 'package:prayer_times_app/data/services/prayer_background_work.dart';
 import 'package:prayer_times_app/data/repositories/prayer_calculation_settings_repository.dart';
@@ -57,6 +56,19 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
   bool _exactAlarmsAllowed = true;
   bool _isSaving = false;
   bool _loading = true;
+  bool _loadInFlight = false;
+  bool _loadError = false;
+  bool _hasLoaded = false;
+  SettingsPersistenceOutcome? _saveFailure;
+  bool _synchronizationWarning = false;
+  bool _confirmedSave = true;
+  bool _prayerRefreshFailed = false;
+
+  String get _synchronizationMessage => !_confirmedSave
+      ? _l10n.settingsPartialSyncWarning
+      : _prayerRefreshFailed
+          ? _l10n.settingsSavedSyncWarning
+          : _l10n.settingsSavedNotificationWarning;
   PrayerMethod? _methodOverride;
   AsrSchool _asrSchool = AsrSchool.standard;
   LatitudeRule? _latitudeRuleOverride;
@@ -136,30 +148,57 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
   }
 
   Future<void> _loadSettings() async {
-    final prefs = await SharedPreferences.getInstance();
-    final calculation = PrayerCalculationSettingsRepository().loadFrom(prefs);
-
-    if (!mounted) return;
-    setState(() {
-      _loading = false;
-      _selectedMuezzin = prefs.getString(kPrayerVoiceKey) ?? 'mishary.mp3';
-      _preFajrReminder = prefs.getBool(kPreFajrReminderEnabled) ?? true;
-      _methodOverride = calculation.methodOverride;
-      _asrSchool = calculation.asrSchool;
-      _latitudeRuleOverride = calculation.latitudeRuleOverride;
-      for (final event in PrayerEvent.values) {
-        _offsets[event]!.text =
-            calculation.minuteOffsets[event]?.toString() ?? '';
+    if (_loadInFlight) return;
+    _loadInFlight = true;
+    setState(() => _loading = true);
+    try {
+      final stored =
+          await PrayerCalculationSettingsRepository().loadAppSettings();
+      if (!mounted) return;
+      if (widget.viewModel?.storageReadFailed == true) {
+        await widget.viewModel!.retryStorageRead();
+        if (!mounted) return;
+        if (widget.viewModel!.storageReadFailed) {
+          setState(() => _loadError = true);
+          return;
+        }
+      } else if (widget.viewModel == null &&
+          _saveFailure == SettingsPersistenceOutcome.indeterminate) {
+        try {
+          await widget.onSettingsChanged?.call();
+        } catch (_) {
+          if (mounted) setState(() => _synchronizationWarning = true);
+        }
       }
-    });
-
-    developer.log(
-      "⚙️ Settings loaded: $_selectedMuezzin | reminder=$_preFajrReminder",
-    );
+      if (!mounted) return;
+      setState(() {
+        // A verification retry must not overwrite an existing unsaved draft.
+        if (!_hasLoaded) {
+          _selectedMuezzin = stored.voice;
+          _preFajrReminder = stored.preFajrReminder;
+          _asrSchool = stored.calculation.asrSchool;
+          _latitudeRuleOverride = stored.calculation.latitudeRuleOverride;
+          for (final event in PrayerEvent.values) {
+            _offsets[event]!.text =
+                stored.calculation.minuteOffsets[event]?.toString() ?? '';
+          }
+        }
+        _methodOverride = stored.calculation.methodOverride;
+        _hasLoaded = true;
+        _loadError = false;
+        _saveFailure = null;
+      });
+    } catch (error) {
+      developer.log('Settings read failed: $error');
+      if (mounted) setState(() => _loadError = true);
+    } finally {
+      _loadInFlight = false;
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   Future<void> _saveSettings() async {
-    if (_isSaving || _loading) return;
+    if (_isSaving || _loading || _loadError || !_hasLoaded) return;
     final offsets = <PrayerEvent, int>{};
     for (final event in PrayerEvent.values) {
       final text = _offsets[event]!.text.trim();
@@ -173,17 +212,20 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
       }
       offsets[event] = value;
     }
-    setState(() => _isSaving = true);
+    setState(() {
+      _isSaving = true;
+      _saveFailure = null;
+      _synchronizationWarning = false;
+      _confirmedSave = false;
+      _prayerRefreshFailed = false;
+    });
     try {
       var persisted = false;
       Future<void> persist() async {
-        final current = await PrayerCalculationSettingsRepository().load();
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString(kPrayerVoiceKey, _selectedMuezzin);
-        await prefs.setBool(kPreFajrReminderEnabled, _preFajrReminder);
-        await PrayerCalculationSettingsRepository().save(
-          PrayerCalculationPreferences(
-            methodOverride: current.methodOverride,
+        await PrayerCalculationSettingsRepository().saveAppSettings(
+          voice: _selectedMuezzin,
+          preFajrReminder: _preFajrReminder,
+          calculation: PrayerCalculationPreferences(
             asrSchool: _asrSchool,
             latitudeRuleOverride: _latitudeRuleOverride,
             minuteOffsets: offsets,
@@ -191,6 +233,7 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
         );
 
         persisted = true;
+        _confirmedSave = true;
       }
 
       try {
@@ -202,11 +245,46 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
           await widget.onSettingsChanged?.call();
         }
       } catch (error) {
-        if (!persisted) rethrow;
+        if (error is SettingsPersistenceFailure && !persisted) {
+          var syncFailed = error.synchronizationFailed;
+          if (widget.viewModel == null &&
+              error.outcome == SettingsPersistenceOutcome.partial) {
+            try {
+              await widget.onSettingsChanged?.call();
+            } catch (_) {
+              syncFailed = true;
+            }
+          }
+          if (!mounted) return;
+          setState(() {
+            _saveFailure = error.outcome;
+            _loadError = widget.viewModel?.storageReadFailed == true ||
+                error.outcome == SettingsPersistenceOutcome.indeterminate ||
+                error.outcome == SettingsPersistenceOutcome.notStarted;
+            _synchronizationWarning = syncFailed;
+          });
+          return;
+        }
+        if (!persisted) {
+          if (mounted) {
+            setState(() {
+              _saveFailure = SettingsPersistenceOutcome.indeterminate;
+              _loadError = true;
+            });
+          }
+          return;
+        }
         developer.log('Failed to refresh notifications after settings: $error');
         if (!mounted) return;
+        setState(() {
+          _synchronizationWarning = true;
+          _loadError = widget.viewModel?.storageReadFailed == true;
+          _prayerRefreshFailed = error is PrayerCalculationFailure ||
+              _loadError ||
+              (widget.viewModel != null && widget.viewModel!.dayResult == null);
+        });
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(_l10n.settingsSavedNotificationWarning)),
+          SnackBar(content: Text(_synchronizationMessage)),
         );
         return;
       }
@@ -358,7 +436,7 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
                 ? l.settingsMethodEntryAutomatic
                 : l.settingsMethodEntryManual,
             calculationMethodLabel(l, method));
-    final busy = _loading || _isSaving;
+    final busy = _loading || _isSaving || _loadError;
     final asrLabels = [l.settingsAsrStandard, l.settingsAsrHanafi];
     final latitudeLabels = [
       l.settingsAutomatic,
@@ -373,105 +451,140 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
     return SettingsScaffold(title: l.settingsTitle, children: [
       const AppearanceSettings(),
       SizedBox(height: t.space6),
-      SettingsGroup(title: l.settingsLocationCalculation, children: [
-        SettingsRow(
-            key: const ValueKey('settings-location-entry'),
-            title: l.settingsLocation,
-            summary: vm?.currentLocationData?.city ?? l.locationNotAvailable,
-            icon: Icons.location_on_outlined,
-            onTap: busy || vm == null ? null : _openLocationSelection),
-        SettingsRow(
-            key: const ValueKey('settings-method-entry'),
-            title: l.calculationMethod,
-            summary: methodSummary,
-            icon: Icons.calculate_outlined,
-            onTap: busy || vm == null ? null : _openCalculationMethodSelection),
-        SettingsRow(
-            key: const ValueKey('settings-asr'),
-            title: l.settingsAsr,
-            summary: asrLabels[_asrSchool.index],
-            icon: Icons.wb_sunny_outlined,
-            onTap: busy
-                ? null
-                : () => _choose(l.settingsAsr, asrLabels, _asrSchool.index,
-                    (i) => _asrSchool = AsrSchool.values[i])),
-        SettingsRow(
-            key: const ValueKey('settings-latitude'),
-            title: l.settingsHighLatitude,
-            summary:
-                latitudeLabels[latitudeValues.indexOf(_latitudeRuleOverride)],
-            icon: Icons.public,
-            onTap: busy
-                ? null
-                : () => _choose(
-                    l.settingsHighLatitude,
-                    latitudeLabels,
-                    latitudeValues.indexOf(_latitudeRuleOverride),
-                    (i) => _latitudeRuleOverride = latitudeValues[i])),
-        SettingsRow(
-            key: const ValueKey('settings-offsets'),
-            title: l.settingsAdjustmentsTitle,
-            summary: l.settingsAdjustmentsCount(offsetsCount),
-            icon: Icons.tune,
-            onTap: busy ? null : _openOffsets),
-      ]),
-      SizedBox(height: t.space6),
-      SettingsGroup(title: l.settingsAdhanNotifications, children: [
-        SettingsRow(
-            key: const ValueKey('settings-voice'),
-            title: l.settingsAdhanVoice,
-            summary:
-                voiceIndex < 0 ? _selectedMuezzin : muezzinNames[voiceIndex],
-            icon: Icons.record_voice_over_outlined,
-            onTap: busy
-                ? null
-                : () => _choose(l.settingsAdhanVoice, muezzinNames, voiceIndex,
-                    (i) => _selectedMuezzin = muezzins[i])),
-        SettingsReminder(
-            value: _preFajrReminder,
-            onChanged: busy
-                ? null
-                : (value) => setState(() => _preFajrReminder = value)),
-      ]),
-      if (!_notificationsEnabled || !_exactAlarmsAllowed) ...[
-        SizedBox(height: t.space3),
+      if (_loading) const Center(child: CircularProgressIndicator()),
+      if (_loadError || _saveFailure != null) ...[
         LocationFlowMessage(
-            message: !_notificationsEnabled && !_exactAlarmsAllowed
-                ? l.settingsNotificationsAndAlarmsDisabled
-                : !_notificationsEnabled
-                    ? l.settingsNotificationsDisabled
-                    : l.settingsExactAlarmsDisabled,
-            isWarning: true),
+          key: const ValueKey('settings-storage-error'),
+          message: switch (_saveFailure) {
+            SettingsPersistenceOutcome.partial => l.settingsSavePartial,
+            SettingsPersistenceOutcome.indeterminate =>
+              l.settingsSaveIndeterminate,
+            SettingsPersistenceOutcome.notStarted => l.settingsSaveNotStarted,
+            SettingsPersistenceOutcome.failed => l.settingsSaveFailed,
+            _ => l.settingsLoadFailed,
+          },
+          isWarning: true,
+        ),
+        LocationFlowAction(
+          key: const ValueKey('settings-storage-retry'),
+          label: l.storageRetry,
+          semanticsLabel: l.storageRetry,
+          icon: Icons.refresh,
+          onPressed: _loading || _isSaving
+              ? null
+              : _loadError
+                  ? _loadSettings
+                  : _saveSettings,
+        ),
       ],
-      if (vm?.notificationSyncPending == true) ...[
-        SizedBox(height: t.space3),
+      if (_synchronizationWarning && vm?.notificationSyncPending != true)
         LocationFlowMessage(
-            message: l.settingsSavedNotificationWarning, isWarning: true),
-      ],
-      SizedBox(height: t.space6),
-      SettingsGroup(title: l.settingsAbout, children: [
-        SettingsRow(
-            title: l.settingsLicenses,
-            icon: Icons.info_outline,
-            onTap: () => showLicensePage(
-                context: context, applicationName: l.settingsApplicationName)),
-      ]),
-      if (kDebugMode && prayerDebugNotificationTestEnabled) ...[
-        SizedBox(height: t.space6),
-        SettingsGroup(title: l.settingsDiagnostics, children: [
+          message: _synchronizationMessage,
+          isWarning: true,
+        ),
+      if (_hasLoaded) ...[
+        SettingsGroup(title: l.settingsLocationCalculation, children: [
           SettingsRow(
-              title: l.settingsDebugNotification,
-              icon: Icons.notifications_active_outlined,
-              onTap: busy ? null : _scheduleDebugTestNotification),
+              key: const ValueKey('settings-location-entry'),
+              title: l.settingsLocation,
+              summary: vm?.currentLocationData?.city ?? l.locationNotAvailable,
+              icon: Icons.location_on_outlined,
+              onTap: busy || vm == null ? null : _openLocationSelection),
           SettingsRow(
-              title: l.settingsDebugRefresh,
-              icon: Icons.sync,
-              onTap: busy ? null : _runDebugBackgroundRefresh),
+              key: const ValueKey('settings-method-entry'),
+              title: l.calculationMethod,
+              summary: methodSummary,
+              icon: Icons.calculate_outlined,
+              onTap:
+                  busy || vm == null ? null : _openCalculationMethodSelection),
           SettingsRow(
-              title: l.settingsDebugWorker,
-              icon: Icons.work_history_outlined,
-              onTap: busy ? null : _enqueueDebugBackgroundWorker),
+              key: const ValueKey('settings-asr'),
+              title: l.settingsAsr,
+              summary: asrLabels[_asrSchool.index],
+              icon: Icons.wb_sunny_outlined,
+              onTap: busy
+                  ? null
+                  : () => _choose(l.settingsAsr, asrLabels, _asrSchool.index,
+                      (i) => _asrSchool = AsrSchool.values[i])),
+          SettingsRow(
+              key: const ValueKey('settings-latitude'),
+              title: l.settingsHighLatitude,
+              summary:
+                  latitudeLabels[latitudeValues.indexOf(_latitudeRuleOverride)],
+              icon: Icons.public,
+              onTap: busy
+                  ? null
+                  : () => _choose(
+                      l.settingsHighLatitude,
+                      latitudeLabels,
+                      latitudeValues.indexOf(_latitudeRuleOverride),
+                      (i) => _latitudeRuleOverride = latitudeValues[i])),
+          SettingsRow(
+              key: const ValueKey('settings-offsets'),
+              title: l.settingsAdjustmentsTitle,
+              summary: l.settingsAdjustmentsCount(offsetsCount),
+              icon: Icons.tune,
+              onTap: busy ? null : _openOffsets),
         ]),
+        SizedBox(height: t.space6),
+        SettingsGroup(title: l.settingsAdhanNotifications, children: [
+          SettingsRow(
+              key: const ValueKey('settings-voice'),
+              title: l.settingsAdhanVoice,
+              summary:
+                  voiceIndex < 0 ? _selectedMuezzin : muezzinNames[voiceIndex],
+              icon: Icons.record_voice_over_outlined,
+              onTap: busy
+                  ? null
+                  : () => _choose(l.settingsAdhanVoice, muezzinNames,
+                      voiceIndex, (i) => _selectedMuezzin = muezzins[i])),
+          SettingsReminder(
+              value: _preFajrReminder,
+              onChanged: busy
+                  ? null
+                  : (value) => setState(() => _preFajrReminder = value)),
+        ]),
+        if (!_notificationsEnabled || !_exactAlarmsAllowed) ...[
+          SizedBox(height: t.space3),
+          LocationFlowMessage(
+              message: !_notificationsEnabled && !_exactAlarmsAllowed
+                  ? l.settingsNotificationsAndAlarmsDisabled
+                  : !_notificationsEnabled
+                      ? l.settingsNotificationsDisabled
+                      : l.settingsExactAlarmsDisabled,
+              isWarning: true),
+        ],
+        if (vm?.notificationSyncPending == true) ...[
+          SizedBox(height: t.space3),
+          LocationFlowMessage(
+              message: _synchronizationMessage, isWarning: true),
+        ],
+        SizedBox(height: t.space6),
+        SettingsGroup(title: l.settingsAbout, children: [
+          SettingsRow(
+              title: l.settingsLicenses,
+              icon: Icons.info_outline,
+              onTap: () => showLicensePage(
+                  context: context,
+                  applicationName: l.settingsApplicationName)),
+        ]),
+        if (kDebugMode && prayerDebugNotificationTestEnabled) ...[
+          SizedBox(height: t.space6),
+          SettingsGroup(title: l.settingsDiagnostics, children: [
+            SettingsRow(
+                title: l.settingsDebugNotification,
+                icon: Icons.notifications_active_outlined,
+                onTap: busy ? null : _scheduleDebugTestNotification),
+            SettingsRow(
+                title: l.settingsDebugRefresh,
+                icon: Icons.sync,
+                onTap: busy ? null : _runDebugBackgroundRefresh),
+            SettingsRow(
+                title: l.settingsDebugWorker,
+                icon: Icons.work_history_outlined,
+                onTap: busy ? null : _enqueueDebugBackgroundWorker),
+          ]),
+        ],
       ],
       SizedBox(height: t.space6),
       LocationFlowMessage(message: l.settingsDraftHelp),
@@ -484,7 +597,7 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
               semanticsLabel: l.settingsSave,
               icon: Icons.check,
               emphasized: true,
-              onPressed: busy ? null : _saveSettings)),
+              onPressed: busy || !_hasLoaded ? null : _saveSettings)),
     ]);
   }
 }

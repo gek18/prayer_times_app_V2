@@ -1,3 +1,5 @@
+import 'package:intl/intl.dart' show DateFormat, NumberFormat;
+import 'package:timezone/timezone.dart' as tz;
 import 'package:flutter/material.dart';
 import 'package:prayer_times_app/core/theme/salat_design_tokens.dart';
 import 'package:prayer_times_app/data/repositories/location_repository.dart';
@@ -27,6 +29,8 @@ class LocationImpactReviewPage extends StatefulWidget {
 class _LocationImpactReviewPageState extends State<LocationImpactReviewPage> {
   late LocationImpactPreview _preview = widget.preview;
   PrayerTimeComparisonDisplayData? _comparison;
+  String _proposedDate = '';
+  List<({String label, String time, String? note})> _proposedTimes = const [];
   bool _applying = false;
   String? _error;
   bool _changedSinceReview = false;
@@ -48,13 +52,52 @@ class _LocationImpactReviewPageState extends State<LocationImpactReviewPage> {
 
   void _buildComparison() {
     final localeName = Localizations.localeOf(context).toString();
+    final current = _preview.currentDay;
+    if (current == null) {
+      _comparison = null;
+      final l10n = AppLocalizations.of(context);
+      final day = _preview.proposedDay;
+      _proposedDate = DateFormat.yMMMMd(localeName).format(day.date);
+      final zone = tz.getLocation(day.zoneId);
+      final formatter = DateFormat.jm(localeName);
+      final labels = <PrayerEvent, String>{
+        PrayerEvent.fajr: l10n.prayerNameFajr,
+        PrayerEvent.sunrise: l10n.prayerNameSunrise,
+        PrayerEvent.dhuhr: l10n.prayerNameDhuhr,
+        PrayerEvent.asr: l10n.prayerNameAsr,
+        PrayerEvent.maghrib: l10n.prayerNameMaghrib,
+        PrayerEvent.isha: l10n.prayerNameIsha,
+      };
+      _proposedTimes = [
+        for (final event in PrayerEvent.values)
+          (
+            label: labels[event]!,
+            time: _proposedTime(day.timeFor(event), zone, formatter, l10n),
+            note: event == PrayerEvent.sunrise ? l10n.sunriseNotPrayer : null,
+          ),
+      ];
+      return;
+    }
     final raw = PrayerTimeComparisonData.fromDays(
-      current: _preview.currentDay,
+      current: current,
       proposed: _preview.proposedDay,
       comparisonDate: _preview.comparisonDate,
       localeName: localeName,
     );
     _comparison = raw.localized(AppLocalizations.of(context));
+  }
+
+  String _proposedTime(DateTime? instant, tz.Location zone,
+      DateFormat formatter, AppLocalizations l10n) {
+    if (instant == null) return l10n.prayerTimeUnavailable;
+    final local = tz.TZDateTime.from(instant, zone);
+    final offset = DateTime.utc(local.year, local.month, local.day)
+        .difference(_preview.proposedDay.date)
+        .inDays;
+    final time = formatter.format(local);
+    return offset == 0
+        ? time
+        : '$time ${l10n.locationComparisonDayOffset(NumberFormat.decimalPattern(formatter.locale).format(offset))}';
   }
 
   Future<void> _confirm() async {
@@ -102,16 +145,19 @@ class _LocationImpactReviewPageState extends State<LocationImpactReviewPage> {
     final tokens = context.salatTokens;
     final palette = tokens.palette;
     final l10n = AppLocalizations.of(context);
+    final current = _preview.currentDay;
     final currentMethod =
-        _methodLabel(_preview.currentDay.profile.method, l10n);
+        current == null ? null : _methodLabel(current.profile.method, l10n);
     final proposedMethod =
         _methodLabel(_preview.proposedDay.profile.method, l10n);
     final methodChanged = currentMethod != proposedMethod;
-    final methodStatus = methodChanged
-        ? (_preview.isAutomaticMethod
-            ? l10n.locationMethodWillChange
-            : l10n.locationMethodManualRemains)
-        : l10n.locationMethodUnchanged;
+    final methodStatus = current == null
+        ? null
+        : methodChanged
+            ? (_preview.isAutomaticMethod
+                ? l10n.locationMethodWillChange
+                : l10n.locationMethodManualRemains)
+            : l10n.locationMethodUnchanged;
 
     return PopScope<void>(
       canPop: !_applying,
@@ -144,7 +190,9 @@ class _LocationImpactReviewPageState extends State<LocationImpactReviewPage> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             LocationFlowHeader(
-                              title: l10n.locationReviewTitle,
+                              title: _preview.isFirstLocation
+                                  ? l10n.locationFirstReviewTitle
+                                  : l10n.locationReviewTitle,
                               onBack: _applying
                                   ? null
                                   : () => Navigator.of(context).maybePop(),
@@ -161,10 +209,10 @@ class _LocationImpactReviewPageState extends State<LocationImpactReviewPage> {
                             _LocationChangeSummary(
                               currentLabel: l10n.locationReviewCurrent,
                               proposedLabel: l10n.locationReviewProposed,
-                              currentLocation: _locationText(
-                                _preview.currentLocation,
-                                l10n,
-                              ),
+                              currentLocation: _preview.currentLocation == null
+                                  ? null
+                                  : _locationText(
+                                      _preview.currentLocation!, l10n),
                               proposedLocation: _locationText(
                                 _preview.candidate,
                                 l10n,
@@ -183,7 +231,10 @@ class _LocationImpactReviewPageState extends State<LocationImpactReviewPage> {
                                   : l10n.locationModeManual,
                             ),
                             SizedBox(height: tokens.space4),
-                            Text(l10n.locationComparisonHeading,
+                            Text(
+                                _preview.isFirstLocation
+                                    ? l10n.locationFirstTimetableHeading
+                                    : l10n.locationComparisonHeading,
                                 style: salatTextStyle(
                                   context,
                                   tokens.sectionTitle,
@@ -195,6 +246,12 @@ class _LocationImpactReviewPageState extends State<LocationImpactReviewPage> {
                               ),
                               SizedBox(height: tokens.space2),
                             ],
+                            if (_preview.isFirstLocation)
+                              _FirstLocationTimetable(
+                                date: _proposedDate,
+                                zone: _preview.proposedDay.zoneId,
+                                rows: _proposedTimes,
+                              ),
                             if (_comparison case final comparison?)
                               PrayerTimeComparison(
                                 key: const ValueKey<String>(
@@ -282,7 +339,7 @@ class _LocationChangeSummary extends StatelessWidget {
 
   final String currentLabel;
   final String proposedLabel;
-  final String currentLocation;
+  final String? currentLocation;
   final String proposedLocation;
 
   @override
@@ -300,8 +357,10 @@ class _LocationChangeSummary extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            _LocationLine(label: currentLabel, value: currentLocation),
-            SizedBox(height: tokens.space3),
+            if (currentLocation case final location?) ...[
+              _LocationLine(label: currentLabel, value: location),
+              SizedBox(height: tokens.space3),
+            ],
             _LocationLine(label: proposedLabel, value: proposedLocation),
           ],
         ),
@@ -347,9 +406,9 @@ class _MethodSummary extends StatelessWidget {
   final String heading;
   final String currentLabel;
   final String proposedLabel;
-  final String currentMethod;
+  final String? currentMethod;
   final String proposedMethod;
-  final String status;
+  final String? status;
   final String mode;
 
   @override
@@ -369,13 +428,71 @@ class _MethodSummary extends StatelessWidget {
           children: [
             Text(heading, style: salatTextStyle(context, tokens.sectionTitle)),
             SizedBox(height: tokens.space2),
-            _LocationLine(label: currentLabel, value: currentMethod),
-            SizedBox(height: tokens.space2),
+            if (currentMethod case final method?) ...[
+              _LocationLine(label: currentLabel, value: method),
+              SizedBox(height: tokens.space2),
+            ],
             _LocationLine(label: proposedLabel, value: proposedMethod),
             SizedBox(height: tokens.space2),
-            Text('$status · $mode',
+            Text(status == null ? mode : '$status · $mode',
                 style: salatTextStyle(context, tokens.bodySmall)
                     .copyWith(color: palette.accentText)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _FirstLocationTimetable extends StatelessWidget {
+  const _FirstLocationTimetable(
+      {required this.date, required this.zone, required this.rows});
+
+  final String date;
+  final String zone;
+  final List<({String label, String time, String? note})> rows;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.salatTokens;
+    return DecoratedBox(
+      key: const ValueKey<String>('first-location-timetable'),
+      decoration: BoxDecoration(
+        color: tokens.palette.surface,
+        border: Border.all(color: tokens.palette.line),
+        borderRadius: BorderRadius.circular(tokens.radiusControl),
+      ),
+      child: Padding(
+        padding: EdgeInsetsDirectional.all(tokens.space3),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(date, style: salatTextStyle(context, tokens.sectionTitle)),
+            Text(zone,
+                textDirection: TextDirection.ltr,
+                style: salatTextStyle(context, tokens.bodySmall)),
+            for (final row in rows)
+              Padding(
+                padding: EdgeInsetsDirectional.only(top: tokens.space3),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(children: [
+                      Expanded(
+                          child: Text(row.label,
+                              style:
+                                  salatTextStyle(context, tokens.actionLabel))),
+                      Flexible(
+                          child: Text(row.time,
+                              style:
+                                  salatTextStyle(context, tokens.actionLabel))),
+                    ]),
+                    if (row.note case final note?)
+                      Text(note,
+                          style: salatTextStyle(context, tokens.bodySmall)),
+                  ],
+                ),
+              ),
           ],
         ),
       ),

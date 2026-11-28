@@ -199,6 +199,8 @@
   "locationContinue": "Continue to review",
   "locationPreparingReview": "Preparing the prayer-time comparison…",
   "locationPreparationFailure": "A reliable comparison could not be prepared. Your current location is unchanged.",
+  "locationFirstReviewTitle": "Review first location",
+  "locationFirstTimetableHeading": "Prayer times for this location",
   "locationReviewTitle": "Review location change",
   "locationReviewCurrent": "Current location",
   "locationReviewProposed": "New location",
@@ -391,5 +393,14 @@
   "appearanceIndependent": "Appearance saves immediately, independently of other Settings edits.",
   "appearanceSaving": "Saving appearance…",
   "appearanceWriteFailure": "Could not save appearance. Your displayed preference is unchanged. Select an option to try again.",
-  "appearanceReadFailure": "Could not restore appearance. You can select a preference to save it."
+  "appearanceReadFailure": "Could not restore appearance. You can select a preference to save it.",
+  "storageRetry": "Try again",
+  "homeStorageReadFailed": "Saved data could not be verified. Prayer times are hidden until you retry. Your saved location has not been replaced.",
+  "settingsLoadFailed": "Could not read your saved settings. Retry to load them before saving.",
+  "settingsSaveNotStarted": "Could not read the saved settings. No changes were written. Retry verification; your draft is kept.",
+  "settingsSaveFailed": "Saving failed. The stored values are unchanged. Your draft is kept; you can retry.",
+  "settingsSavePartial": "The save was not fully confirmed. Some or all values changed in storage. Your draft is kept; retry to finish saving.",
+  "settingsSaveIndeterminate": "Could not verify which settings were saved. Your draft is kept. Retry verification before saving again.",
+  "settingsPartialSyncWarning": "Stored settings could not be synchronized with prayer times or reminders. Retry after checking storage.",
+  "settingsSavedSyncWarning": "Settings were saved, but prayer times or reminders could not be refreshed. Retry synchronization."
 }

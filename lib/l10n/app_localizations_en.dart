@@ -290,6 +290,12 @@ class AppLocalizationsEn extends AppLocalizations {
       'A reliable comparison could not be prepared. Your current location is unchanged.';
 
   @override
+  String get locationFirstReviewTitle => 'Review first location';
+
+  @override
+  String get locationFirstTimetableHeading => 'Prayer times for this location';
+
+  @override
   String get locationReviewTitle => 'Review location change';
 
   @override
@@ -781,4 +787,39 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get appearanceReadFailure =>
       'Could not restore appearance. You can select a preference to save it.';
+
+  @override
+  String get storageRetry => 'Try again';
+
+  @override
+  String get homeStorageReadFailed =>
+      'Saved data could not be verified. Prayer times are hidden until you retry. Your saved location has not been replaced.';
+
+  @override
+  String get settingsLoadFailed =>
+      'Could not read your saved settings. Retry to load them before saving.';
+
+  @override
+  String get settingsSaveNotStarted =>
+      'Could not read the saved settings. No changes were written. Retry verification; your draft is kept.';
+
+  @override
+  String get settingsSaveFailed =>
+      'Saving failed. The stored values are unchanged. Your draft is kept; you can retry.';
+
+  @override
+  String get settingsSavePartial =>
+      'The save was not fully confirmed. Some or all values changed in storage. Your draft is kept; retry to finish saving.';
+
+  @override
+  String get settingsSaveIndeterminate =>
+      'Could not verify which settings were saved. Your draft is kept. Retry verification before saving again.';
+
+  @override
+  String get settingsPartialSyncWarning =>
+      'Stored settings could not be synchronized with prayer times or reminders. Retry after checking storage.';
+
+  @override
+  String get settingsSavedSyncWarning =>
+      'Settings were saved, but prayer times or reminders could not be refreshed. Retry synchronization.';
 }

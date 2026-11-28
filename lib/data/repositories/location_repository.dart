@@ -65,6 +65,7 @@ class LocationRepository {
     required bool migrateLegacy,
   }) async {
     final prefs = await _preferencesLoader();
+    await prefs.reload();
     final appliedSnapshot = prefs.getString(_kAppliedSnapshot);
     final manualSnapshot = prefs.getString(_kManualSnapshot);
     final cachedSnapshot = prefs.getString(_kCachedSnapshot);

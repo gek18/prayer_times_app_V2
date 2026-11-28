@@ -286,6 +286,12 @@ class AppLocalizationsAr extends AppLocalizations {
       'تعذر إعداد مقارنة موثوقة لهذا الموقع. لم يتغير موقعك الحالي.';
 
   @override
+  String get locationFirstReviewTitle => 'مراجعة الموقع الأول';
+
+  @override
+  String get locationFirstTimetableHeading => 'مواقيت الصلاة لهذا الموقع';
+
+  @override
   String get locationReviewTitle => 'مراجعة تغيير الموقع';
 
   @override
@@ -765,4 +771,39 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get appearanceReadFailure =>
       'تعذّرت استعادة المظهر. يمكنك اختيار مظهر لحفظه.';
+
+  @override
+  String get storageRetry => 'إعادة المحاولة';
+
+  @override
+  String get homeStorageReadFailed =>
+      'تعذّر التحقق من البيانات المحفوظة. أُخفيت المواقيت إلى حين إعادة المحاولة، ولم يُستبدل موقعك المحفوظ.';
+
+  @override
+  String get settingsLoadFailed =>
+      'تعذّر قراءة إعداداتك المحفوظة. أعد المحاولة لتحميلها قبل الحفظ.';
+
+  @override
+  String get settingsSaveNotStarted =>
+      'تعذّر قراءة الإعدادات المحفوظة، ولم تبدأ الكتابة. أعد التحقق؛ مسودتك محفوظة في هذه الصفحة.';
+
+  @override
+  String get settingsSaveFailed =>
+      'فشل الحفظ وبقيت القيم المخزنة دون تغيير. مسودتك باقية ويمكنك إعادة المحاولة.';
+
+  @override
+  String get settingsSavePartial =>
+      'لم يتأكد اكتمال الحفظ. تغيّرت بعض القيم أو كلها في التخزين. مسودتك باقية؛ أعد المحاولة لإتمام الحفظ.';
+
+  @override
+  String get settingsSaveIndeterminate =>
+      'تعذّر التحقق من الإعدادات التي حُفظت. مسودتك باقية؛ أعد التحقق قبل الحفظ مجددًا.';
+
+  @override
+  String get settingsPartialSyncWarning =>
+      'تعذّرت مزامنة الإعدادات المخزنة مع المواقيت أو التذكيرات. أعد المحاولة بعد التحقق من التخزين.';
+
+  @override
+  String get settingsSavedSyncWarning =>
+      'تم حفظ الإعدادات، لكن تعذّر تحديث المواقيت أو التذكيرات. أعد محاولة المزامنة.';
 }

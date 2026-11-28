@@ -596,6 +596,18 @@ abstract class AppLocalizations {
   /// **'A reliable comparison could not be prepared. Your current location is unchanged.'**
   String get locationPreparationFailure;
 
+  /// No description provided for @locationFirstReviewTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Review first location'**
+  String get locationFirstReviewTitle;
+
+  /// No description provided for @locationFirstTimetableHeading.
+  ///
+  /// In en, this message translates to:
+  /// **'Prayer times for this location'**
+  String get locationFirstTimetableHeading;
+
   /// No description provided for @locationReviewTitle.
   ///
   /// In en, this message translates to:
@@ -1442,6 +1454,60 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not restore appearance. You can select a preference to save it.'**
   String get appearanceReadFailure;
+
+  /// No description provided for @storageRetry.
+  ///
+  /// In en, this message translates to:
+  /// **'Try again'**
+  String get storageRetry;
+
+  /// No description provided for @homeStorageReadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved data could not be verified. Prayer times are hidden until you retry. Your saved location has not been replaced.'**
+  String get homeStorageReadFailed;
+
+  /// No description provided for @settingsLoadFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read your saved settings. Retry to load them before saving.'**
+  String get settingsLoadFailed;
+
+  /// No description provided for @settingsSaveNotStarted.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not read the saved settings. No changes were written. Retry verification; your draft is kept.'**
+  String get settingsSaveNotStarted;
+
+  /// No description provided for @settingsSaveFailed.
+  ///
+  /// In en, this message translates to:
+  /// **'Saving failed. The stored values are unchanged. Your draft is kept; you can retry.'**
+  String get settingsSaveFailed;
+
+  /// No description provided for @settingsSavePartial.
+  ///
+  /// In en, this message translates to:
+  /// **'The save was not fully confirmed. Some or all values changed in storage. Your draft is kept; retry to finish saving.'**
+  String get settingsSavePartial;
+
+  /// No description provided for @settingsSaveIndeterminate.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not verify which settings were saved. Your draft is kept. Retry verification before saving again.'**
+  String get settingsSaveIndeterminate;
+
+  /// No description provided for @settingsPartialSyncWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'Stored settings could not be synchronized with prayer times or reminders. Retry after checking storage.'**
+  String get settingsPartialSyncWarning;
+
+  /// No description provided for @settingsSavedSyncWarning.
+  ///
+  /// In en, this message translates to:
+  /// **'Settings were saved, but prayer times or reminders could not be refreshed. Retry synchronization.'**
+  String get settingsSavedSyncWarning;
 }
 
 class _AppLocalizationsDelegate

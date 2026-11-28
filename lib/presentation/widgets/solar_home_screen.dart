@@ -11,6 +11,7 @@ import 'package:prayer_times_app/presentation/widgets/solar_home_actions.dart';
 import 'package:prayer_times_app/presentation/widgets/solar_home_background.dart';
 import 'package:prayer_times_app/presentation/widgets/solar_prayer_hero.dart';
 import 'package:prayer_times_app/presentation/widgets/solar_prayer_timeline.dart';
+import 'package:prayer_times_app/presentation/widgets/location_flow_widgets.dart';
 
 class SolarHomeScreen extends StatelessWidget {
   const SolarHomeScreen({
@@ -41,7 +42,8 @@ class SolarHomeScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.salatTokens;
-    final displayedDay = state.dayResult;
+    final displayedDay = state.storageReadFailed ? null : state.dayResult;
+    final l10n = AppLocalizations.of(context);
 
     return Theme(
       data: Theme.of(context).copyWith(splashFactory: NoSplash.splashFactory),
@@ -99,14 +101,26 @@ class SolarHomeScreen extends StatelessWidget {
                                         displayedDay.date.day,
                                       ),
                                     ),
-                              hijriDate: state.hijriDate,
+                              hijriDate:
+                                  displayedDay == null ? '' : state.hijriDate,
                             ),
                             if (state.errorMessage.isNotEmpty) ...[
                               SizedBox(height: tokens.space3),
-                              _HomeNotice(message: state.errorMessage),
+                              _HomeNotice(
+                                  message: state.storageReadFailed
+                                      ? l10n.homeStorageReadFailed
+                                      : state.errorMessage),
+                              if (state.storageReadFailed)
+                                LocationFlowAction(
+                                  key: const ValueKey('home-storage-retry'),
+                                  label: l10n.storageRetry,
+                                  semanticsLabel: l10n.storageRetry,
+                                  icon: Icons.refresh,
+                                  onPressed: viewModel.retryStorageRead,
+                                ),
                             ],
                             SizedBox(height: tokens.space5),
-                            if (state.dayResult == null)
+                            if (displayedDay == null)
                               _HomeUnavailable(
                                 onSelectLocation: onSelectLocation,
                                 onUseCurrentLocation: onUseCurrentLocation,

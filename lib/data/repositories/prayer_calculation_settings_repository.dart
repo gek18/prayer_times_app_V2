@@ -3,9 +3,123 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/prayer_calculation.dart';
+import '../services/notification_service.dart'
+    show kPrayerVoiceKey, kPreFajrReminderEnabled;
+
+enum SettingsPersistenceOutcome {
+  saved,
+  notStarted,
+  failed,
+  partial,
+  indeterminate
+}
+
+class StoredAppSettings {
+  const StoredAppSettings(this.voice, this.preFajrReminder, this.calculation);
+
+  final String voice;
+  final bool preFajrReminder;
+  final PrayerCalculationPreferences calculation;
+}
+
+class SettingsPersistenceFailure implements Exception {
+  const SettingsPersistenceFailure(this.outcome,
+      {this.synchronizationFailed = false});
+
+  final SettingsPersistenceOutcome outcome;
+  final bool synchronizationFailed;
+}
 
 class PrayerCalculationSettingsRepository {
   static const key = 'prayer_calculation_preferences_v1';
+
+  Future<StoredAppSettings> loadAppSettings() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.reload();
+    return _appSettingsFrom(prefs);
+  }
+
+  StoredAppSettings _appSettingsFrom(SharedPreferences prefs) =>
+      StoredAppSettings(
+        prefs.getString(kPrayerVoiceKey) ?? 'mishary.mp3',
+        prefs.getBool(kPreFajrReminderEnabled) ?? true,
+        loadFrom(prefs),
+      );
+
+  Map<String, Object?> _storedValues(SharedPreferences prefs) => {
+        kPrayerVoiceKey: prefs.get(kPrayerVoiceKey),
+        kPreFajrReminderEnabled: prefs.get(kPreFajrReminderEnabled),
+        key: prefs.get(key),
+      };
+
+  /// Called inside the view model's settings boundary. This is a sequence of
+  /// writes, not a transaction. A rejected response never counts as success,
+  /// even if a later platform read observes the intended value.
+  Future<void> saveAppSettings({
+    required String voice,
+    required bool preFajrReminder,
+    required PrayerCalculationPreferences calculation,
+  }) async {
+    late SharedPreferences prefs;
+    late Map<String, Object?> before;
+    late Map<String, Object> intended;
+    try {
+      prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      final current = _appSettingsFrom(prefs);
+      before = _storedValues(prefs);
+      intended = {
+        kPrayerVoiceKey: voice,
+        kPreFajrReminderEnabled: preFajrReminder,
+        key: _encode(PrayerCalculationPreferences(
+          methodOverride: current.calculation.methodOverride,
+          asrSchool: calculation.asrSchool,
+          latitudeRuleOverride: calculation.latitudeRuleOverride,
+          minuteOffsets: calculation.minuteOffsets,
+        )),
+      };
+    } catch (_) {
+      throw const SettingsPersistenceFailure(
+          SettingsPersistenceOutcome.notStarted);
+    }
+
+    var accepted = true;
+    try {
+      for (final entry in intended.entries) {
+        final value = entry.value;
+        final wrote = value is bool
+            ? await prefs.setBool(entry.key, value)
+            : await prefs.setString(entry.key, value as String);
+        if (!wrote) {
+          accepted = false;
+          break;
+        }
+      }
+    } catch (_) {
+      accepted = false;
+    }
+
+    // reload fetches host storage; getters alone would read the optimistic
+    // Dart cache. This does not promise crash-safe disk durability.
+    try {
+      await prefs.reload();
+      _appSettingsFrom(prefs); // Validate types before allowing reconciliation.
+      final observed = _storedValues(prefs);
+      if (accepted &&
+          intended.entries.every((e) => observed[e.key] == e.value)) {
+        return;
+      }
+      final unchanged = before.entries.every((e) => observed[e.key] == e.value);
+      throw SettingsPersistenceFailure(unchanged
+          ? SettingsPersistenceOutcome.failed
+          : SettingsPersistenceOutcome.partial);
+    } on SettingsPersistenceFailure {
+      rethrow;
+    } catch (_) {
+      throw const SettingsPersistenceFailure(
+          SettingsPersistenceOutcome.indeterminate);
+    }
+  }
 
   Future<PrayerCalculationPreferences> load() async {
     final prefs = await SharedPreferences.getInstance();
@@ -49,13 +163,8 @@ class PrayerCalculationSettingsRepository {
     }
   }
 
-  Future<void> save(PrayerCalculationPreferences settings) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
-      key,
-      _encode(settings),
-    );
-  }
+  Future<void> save(PrayerCalculationPreferences settings) =>
+      saveVerified(settings);
 
   /// Persists and reads back one calculation-settings value before reporting
   /// success. An uncertain store response is surfaced without claiming that
@@ -74,8 +183,10 @@ class PrayerCalculationSettingsRepository {
     final previous = prefs.getString(key);
     final encoded = _encode(settings);
     Object? writeError;
+    var acceptedWrite = false;
     try {
       final didWrite = await prefs.setString(key, encoded);
+      acceptedWrite = didWrite;
       if (didWrite) {
         try {
           await prefs.reload();
@@ -103,7 +214,7 @@ class PrayerCalculationSettingsRepository {
     try {
       await prefs.reload();
       final observed = prefs.getString(key);
-      if (observed == encoded) return;
+      if (observed == encoded && acceptedWrite) return;
       if (observed == previous) {
         throw CalculationSettingsPersistenceFailure(
           'write_not_verified',
