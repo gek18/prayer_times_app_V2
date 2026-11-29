@@ -54,6 +54,7 @@ class NotificationService
     _reconciler = PrayerNotificationReconciler(
       this,
       capacity: Platform.isIOS ? 60 : 480,
+      recoverCachedOnFirstReconcile: Platform.isAndroid,
     );
   }
 

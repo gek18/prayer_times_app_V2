@@ -19,10 +19,23 @@ abstract class PrayerNotificationGateway {
 
 /// Serializes updates and keeps old requests until every replacement is pending.
 class PrayerNotificationReconciler {
-  PrayerNotificationReconciler(this.gateway, {this.capacity = 500});
+  PrayerNotificationReconciler(
+    this.gateway, {
+    this.capacity = 500,
+    bool recoverCachedOnFirstReconcile = false,
+    DateTime Function()? now,
+  })  : _recoveryPending = recoverCachedOnFirstReconcile,
+        _futureOnly = recoverCachedOnFirstReconcile,
+        _now = now ?? DateTime.now;
 
   final PrayerNotificationGateway gateway;
   final int capacity;
+  // Android's pending list is a persisted cache, not an AlarmManager query.
+  // A new foreground service or background refresh restores the window once.
+  // The caller's PrayerSyncLock also serializes separate engines/processes.
+  bool _recoveryPending;
+  final bool _futureOnly;
+  final DateTime Function() _now;
   Future<void> _tail = Future<void>.value();
 
   Future<void> reconcile(List<PrayerNotification> desired) {
@@ -34,9 +47,12 @@ class PrayerNotificationReconciler {
     Future<List<PrayerNotification>> Function() computeDesired,
   ) {
     final result = _tail.then((_) async {
-      final desired =
-          List<PrayerNotification>.unmodifiable(await computeDesired());
+      final computed = await computeDesired();
+      final now = _now();
+      final desired = List<PrayerNotification>.unmodifiable(
+          computed.where((item) => !_futureOnly || item.when.isAfter(now)));
       await _reconcile(desired);
+      _recoveryPending = false;
     });
     _tail = result.catchError((Object _, StackTrace __) {});
     return result;
@@ -56,10 +72,18 @@ class PrayerNotificationReconciler {
 
     final errors = <Object>[];
     final added = <int>[];
-    for (final notification in missing) {
+    final submissions = _recoveryPending ? desired : missing;
+    for (final notification in submissions) {
       try {
+        // Calculation/platform work can cross a prayer boundary. Retry with a
+        // fresh window instead of submitting an already expired notification.
+        if (_futureOnly && !notification.when.isAfter(_now())) {
+          throw const PrayerNotificationTransientFailure('Prayer time elapsed');
+        }
         await gateway.schedule(notification);
-        added.add(notification.id);
+        // Never roll back an idempotent replacement: it may be the only live
+        // native alarm for a pre-existing cached request.
+        if (!before.contains(notification.id)) added.add(notification.id);
       } catch (error) {
         errors.add(error);
       }
