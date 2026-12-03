@@ -35,8 +35,8 @@ class LocationRepository {
     Future<List<Placemark>> Function(double latitude, double longitude)?
         placemarkResolver,
     Future<SharedPreferences> Function()? preferencesLoader,
-  })  : _addressResolver = addressResolver ?? locationFromAddress,
-        _placemarkResolver = placemarkResolver ?? placemarkFromCoordinates,
+  })  : _addressResolver = addressResolver,
+        _placemarkResolver = placemarkResolver,
         _preferencesLoader = preferencesLoader ?? SharedPreferences.getInstance;
 
   static const String _kAppliedSnapshot = 'applied_location_snapshot_v1';
@@ -46,8 +46,9 @@ class LocationRepository {
   static const String _kCachedLon = 'cached_lon';
   static const String _kCachedCity = 'cached_city';
 
-  final Future<List<Location>> Function(String query) _addressResolver;
-  final Future<List<Placemark>> Function(double latitude, double longitude)
+  late final Geocoding _geocoding = Geocoding();
+  final Future<List<Location>> Function(String query)? _addressResolver;
+  final Future<List<Placemark>> Function(double latitude, double longitude)?
       _placemarkResolver;
   final Future<SharedPreferences> Function() _preferencesLoader;
 
@@ -278,7 +279,8 @@ class LocationRepository {
     String? countryCode;
 
     try {
-      final placemarks = await _placemarkResolver(
+      final placemarks = await (_placemarkResolver ??
+          _geocoding.placemarkFromCoordinates)(
         position.latitude,
         position.longitude,
       );
@@ -320,7 +322,9 @@ class LocationRepository {
   ) async {
     final text = query.trim();
     if (text.length < 2) throw ArgumentError.value(query, 'query');
-    final matches = await _addressResolver(text);
+    final matches = await (_addressResolver ?? _geocoding.locationFromAddress)(
+      text,
+    );
     final unique = <String, Location>{};
     for (final match in matches) {
       if (!_validCoordinates(match.latitude, match.longitude, text)) continue;
@@ -337,7 +341,8 @@ class LocationRepository {
       );
       List<Placemark> placemarks = const [];
       try {
-        placemarks = await _placemarkResolver(
+        placemarks = await (_placemarkResolver ??
+            _geocoding.placemarkFromCoordinates)(
           match.latitude,
           match.longitude,
         );

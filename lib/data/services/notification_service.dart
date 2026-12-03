@@ -59,7 +59,8 @@ class NotificationService
   }
 
   Future<void> _initializeNotifications() async {
-    const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
+    const androidInit =
+        AndroidInitializationSettings('@drawable/ic_launcher_monochrome');
 
     const darwinInit = DarwinInitializationSettings(
       requestAlertPermission: false,

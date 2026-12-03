@@ -12,6 +12,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:prayer_times_app/data/services/local_timezone.dart';
 import 'package:prayer_times_app/data/services/prayer_background_work.dart';
 import 'package:prayer_times_app/data/services/timezone_boundary_license.dart';
+import 'package:prayer_times_app/data/services/bundled_asset_licenses.dart';
 import 'package:prayer_times_app/core/theme/salat_theme.dart';
 import 'package:prayer_times_app/core/theme/appearance_controller.dart';
 import 'package:prayer_times_app/core/theme/appearance_preference.dart';
@@ -22,6 +23,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   GoogleFonts.config.allowRuntimeFetching = false;
   registerTimezoneBoundaryLicense();
+  registerBundledAssetLicenses();
 
   HijriCalendar.setLocal('ar');
 

@@ -172,6 +172,80 @@ class SettingsReminder extends StatelessWidget {
   }
 }
 
+class SettingsChoicePage extends StatefulWidget {
+  const SettingsChoicePage({
+    required this.title,
+    required this.options,
+    required this.selectedIndex,
+    required this.saveLabel,
+    required this.cancelLabel,
+    super.key,
+  });
+
+  final String title;
+  final List<String> options;
+  final int selectedIndex;
+  final String saveLabel;
+  final String cancelLabel;
+
+  @override
+  State<SettingsChoicePage> createState() => _SettingsChoicePageState();
+}
+
+class _SettingsChoicePageState extends State<SettingsChoicePage> {
+  late int? _draftIndex =
+      widget.selectedIndex >= 0 && widget.selectedIndex < widget.options.length
+          ? widget.selectedIndex
+          : null;
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = context.salatTokens;
+    return SettingsScaffold(
+      title: widget.title,
+      children: [
+        SettingsGroup(
+          title: widget.title,
+          children: [
+            for (var index = 0; index < widget.options.length; index++)
+              SettingsRow(
+                key: ValueKey('settings-choice-$index'),
+                title: widget.options[index],
+                icon: _draftIndex == index
+                    ? Icons.radio_button_checked
+                    : Icons.radio_button_unchecked,
+                selected: _draftIndex == index,
+                onTap: () => setState(() => _draftIndex = index),
+              ),
+          ],
+        ),
+        SizedBox(height: tokens.space4),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton(
+                key: const ValueKey('settings-choice-cancel'),
+                onPressed: () => Navigator.of(context).pop(),
+                child: Text(widget.cancelLabel),
+              ),
+            ),
+            SizedBox(width: tokens.space3),
+            Expanded(
+              child: FilledButton(
+                key: const ValueKey('settings-choice-save'),
+                onPressed: _draftIndex == null
+                    ? null
+                    : () => Navigator.of(context).pop(_draftIndex),
+                child: Text(widget.saveLabel),
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
 class SettingsOffsetsPage extends StatelessWidget {
   const SettingsOffsetsPage({required this.controllers, super.key});
   final Map<PrayerEvent, TextEditingController> controllers;

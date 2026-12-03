@@ -6,30 +6,19 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:prayer_times_app/core/config/ad_config.dart';
+import 'package:prayer_times_app/core/services/ads_consent_coordinator.dart';
 
-final mobileAdsReadinessProvider = FutureProvider<bool>((ref) async {
-  try {
-    await MobileAds.instance.initialize().timeout(const Duration(seconds: 8));
-    developer.log('[AdMob] SDK platform=${Platform.operatingSystem} ready');
-    return true;
-  } on TimeoutException {
-    developer.log(
-      '[AdMob] SDK platform=${Platform.operatingSystem} initialization timed out',
-    );
-    return false;
-  } catch (error) {
-    developer.log(
-      '[AdMob] SDK platform=${Platform.operatingSystem} initialization failed: $error',
-    );
-    return false;
-  }
-});
+final mobileAdsReadinessProvider = FutureProvider<bool>(
+  (ref) => ref.read(adsConsentCoordinatorProvider).start(),
+);
 
 final interstitialAdManagerProvider = Provider<InterstitialAdManager>((ref) {
+  final coordinator = ref.read(adsConsentCoordinatorProvider);
   final manager = InterstitialAdManager(
     readiness: ref.read(mobileAdsReadinessProvider.future),
+    coordinator: coordinator,
     loader: GoogleInterstitialAdLoader(),
-    adUnitId: AdConfig.interstitialUnitId,
+    adUnitId: AdConfig.interstitialUnitIdFor(AdPlacement.hisnAlMuslim),
   );
   ref.onDispose(manager.dispose);
   return manager;
@@ -48,17 +37,21 @@ abstract interface class InterstitialAdLoader {
 class InterstitialAdManager with WidgetsBindingObserver {
   InterstitialAdManager({
     required Future<bool> readiness,
+    AdsConsentCoordinator? coordinator,
     required InterstitialAdLoader loader,
     required String? adUnitId,
   })  : _readiness = readiness,
         _loader = loader,
-        _adUnitId = adUnitId {
+        _adUnitId = adUnitId,
+        _coordinator = coordinator {
     WidgetsBinding.instance.addObserver(this);
+    _coordinator?.addListener(_authorizationChanged);
   }
 
   final Future<bool> _readiness;
   final InterstitialAdLoader _loader;
   final String? _adUnitId;
+  final AdsConsentCoordinator? _coordinator;
   Future<void>? _startOperation;
   InterstitialAdHandle? _readyAd;
   InterstitialAdHandle? _activeAd;
@@ -68,19 +61,38 @@ class InterstitialAdManager with WidgetsBindingObserver {
   bool _handlingNavigation = false;
   bool _skipNextReadyAd = false;
   bool _disposed = false;
+  bool get _adsAuthorized => _coordinator?.adsAuthorized ?? true;
+
+  void _authorizationChanged() {
+    if (!_adsAuthorized) {
+      _readyAd?.dispose();
+      _readyAd = null;
+      _activeAd?.dispose();
+      _activeAd = null;
+      return;
+    }
+    _sdkReady = true;
+    if (_started) unawaited(_preload());
+  }
 
   Future<void> start() => _startOperation ??= _start();
 
   Future<void> _start() async {
     _started = true;
     _sdkReady = await _readiness;
-    if (!_sdkReady || _disposed) return;
+    if (!_sdkReady || !_adsAuthorized || _disposed) return;
     await _preload();
   }
 
   Future<void> _preload() async {
     final adUnitId = _adUnitId;
-    if (_disposed || !_sdkReady || _loading || _readyAd != null) return;
+    if (_disposed ||
+        !_sdkReady ||
+        !_adsAuthorized ||
+        _loading ||
+        _readyAd != null) {
+      return;
+    }
     if (adUnitId == null) {
       developer.log(
         '[AdMob] interstitial platform=${Platform.operatingSystem} unavailable',
@@ -91,7 +103,7 @@ class InterstitialAdManager with WidgetsBindingObserver {
     _loading = true;
     try {
       final ad = await _loader.load(adUnitId);
-      if (_disposed) {
+      if (_disposed || !_adsAuthorized) {
         ad?.dispose();
       } else {
         _readyAd = ad;
@@ -111,7 +123,7 @@ class InterstitialAdManager with WidgetsBindingObserver {
     _handlingNavigation = true;
     try {
       final ad = _readyAd;
-      if (ad != null && !_skipNextReadyAd) {
+      if (ad != null && _adsAuthorized && !_skipNextReadyAd) {
         _readyAd = null;
         _activeAd = ad;
         try {
@@ -125,7 +137,7 @@ class InterstitialAdManager with WidgetsBindingObserver {
           ad.dispose();
           if (identical(_activeAd, ad)) _activeAd = null;
           _skipNextReadyAd = true;
-          unawaited(_preload());
+          if (_adsAuthorized) unawaited(_preload());
         }
       } else if (_skipNextReadyAd && ad != null) {
         _skipNextReadyAd = false;
@@ -151,6 +163,7 @@ class InterstitialAdManager with WidgetsBindingObserver {
     if (_disposed) return;
     _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
+    _coordinator?.removeListener(_authorizationChanged);
     _readyAd?.dispose();
     _readyAd = null;
     _activeAd?.dispose();
@@ -164,7 +177,7 @@ class GoogleInterstitialAdLoader implements InterstitialAdLoader {
     final completer = Completer<InterstitialAdHandle?>();
     InterstitialAd.load(
       adUnitId: adUnitId,
-      request: const AdRequest(),
+      request: AdConfig.request,
       adLoadCallback: InterstitialAdLoadCallback(
         onAdLoaded: (ad) {
           developer.log(

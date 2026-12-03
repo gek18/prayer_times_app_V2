@@ -606,6 +606,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsExactAlarmsDisabled => 'Exact alarms are disabled';
 
   @override
+  String get settingsExactAlarmAccessAction => 'Allow exact alarms';
+
+  @override
   String get settingsAdvancedCalculation => 'Advanced calculation settings';
 
   @override
@@ -689,6 +692,50 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsAbout => 'About';
+
+  @override
+  String get aboutDeveloper => 'Developer';
+
+  @override
+  String get privacySupportGroup => 'Privacy and support';
+
+  @override
+  String get privacyTitle => 'Privacy';
+
+  @override
+  String get privacyLocation =>
+      'Prayer times and Qibla direction are calculated on this device using your selected location. The app saves your selected location and preferences on this device and schedules prayer reminders locally. Platform location and place-name services are used when you choose current location or search for a place.';
+
+  @override
+  String get privacyAds =>
+      'If you allow ads through Google’s consent choices, the app requests non-personalized ads only. Google Mobile Ads may process device and request signals for ad delivery, frequency capping, and aggregated reporting. Ads are suppressed when consent or eligibility is unavailable.';
+
+  @override
+  String get privacyDiagnostics =>
+      'The app does not automatically collect or attach diagnostic data to support requests.';
+
+  @override
+  String get privacyPolicy => 'Privacy policy';
+
+  @override
+  String get privacyPolicyPending =>
+      'The full policy page is being prepared. Contact support for privacy questions.';
+
+  @override
+  String get privacyOptions => 'Privacy options';
+
+  @override
+  String get supportTitle => 'Support';
+
+  @override
+  String get supportEmailFallback =>
+      'No email app could be opened. Copy this address and contact support:';
+
+  @override
+  String get supportCopyEmail => 'Copy email';
+
+  @override
+  String get supportEmailCopied => 'Support email copied';
 
   @override
   String get settingsDiagnostics => 'Diagnostics';

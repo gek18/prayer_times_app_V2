@@ -271,6 +271,7 @@ void main() {
     final vm = await _open(tester, const Size(390, 844));
     await _tap(tester, 'settings-asr');
     await _tap(tester, 'settings-choice-1');
+    await _tap(tester, 'settings-choice-save');
     await _tap(tester, 'settings-location-entry');
     expect(find.byType(LocationSelectionPage), findsOneWidget);
     await _tap(tester, 'location-back');
@@ -302,6 +303,7 @@ void main() {
     final vm = await _open(tester, const Size(390, 844));
     await _tap(tester, 'settings-asr');
     await _tap(tester, 'settings-choice-1');
+    await _tap(tester, 'settings-choice-save');
     await _tap(tester, 'settings-location-entry');
     // Exercise the existing coordinator while the independent route is open.
     // Location search/confirmation itself is covered by its dedicated tests.
@@ -537,6 +539,7 @@ void main() {
       await _tap(tester, 'settings-voice');
       expect(find.byKey(const ValueKey('settings-choice-4')), findsOneWidget);
       await _tap(tester, 'settings-choice-$i');
+      await _tap(tester, 'settings-choice-save');
       await _tap(tester, 'settings-save');
       expect((await SharedPreferences.getInstance()).getString(kPrayerVoiceKey),
           ids[i]);
@@ -594,6 +597,7 @@ void main() {
             }
             _assertTarget(tester, 'settings-choice-0', size);
             await _tap(tester, 'settings-choice-0');
+            await _tap(tester, 'settings-choice-save');
           }
           await _tap(tester, 'settings-offsets');
           _assertTarget(tester, 'settings-offsets-back', size);
@@ -681,6 +685,7 @@ void main() {
               tester, '$captureDir/settings_${language}_${scale.toInt()}x.png');
           await _tap(tester, 'settings-asr');
           await _tap(tester, 'settings-choice-1');
+          await _tap(tester, 'settings-choice-save');
           await tester
               .ensureVisible(find.byKey(const ValueKey('settings-save')));
           await _pump(tester);

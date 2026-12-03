@@ -1614,7 +1614,7 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
     }
 
     return LinearGradient(
-      colors: [start.withOpacity(0.5), end],
+      colors: [start.withValues(alpha: 0.5), end],
       begin: Alignment.bottomCenter,
       end: Alignment.topCenter,
       stops: const [0.0, 0.7],

@@ -38,7 +38,17 @@ class _HomePageState extends ConsumerState<HomePage> {
     );
   }
 
-  void _navigateWithInterstitial(BuildContext context, Widget page) {
+  void _navigateWithInterstitial(
+    BuildContext context,
+    Widget page, {
+    required AdPlacement placement,
+  }) {
+    if (!AdConfig.interstitialPlacements.contains(placement)) {
+      unawaited(Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(builder: (_) => page),
+      ));
+      return;
+    }
     final route = ModalRoute.of(context);
     unawaited(
       ref.read(interstitialAdManagerProvider).navigate(
@@ -90,18 +100,20 @@ class _HomePageState extends ConsumerState<HomePage> {
     return SolarHomeScreen(
       state: state,
       viewModel: viewModel,
-      bannerAdBuilder: (_) => PrayerBannerAd(adUnitId: AdConfig.bannerUnitId),
+      bannerAdBuilder: (_) => PrayerBannerAd(
+        adUnitId: AdConfig.bannerUnitIdFor(AdPlacement.home),
+      ),
       onSelectLocation: () => _openLocationSelection(viewModel),
       onUseCurrentLocation: () => _openLocationSelection(viewModel),
       onOpenSettings: () => _openSettings(viewModel),
       onOpenDailyDetails: () => _openDailyPrayerDetails(viewModel),
-      onOpenQibla: () => _navigateWithInterstitial(
-        context,
-        const QiblaFinder(),
+      onOpenQibla: () => Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(builder: (_) => const QiblaFinder()),
       ),
       onOpenHisn: () => _navigateWithInterstitial(
         context,
         const HisnPage(),
+        placement: AdPlacement.hisnAlMuslim,
       ),
     );
   }

@@ -16,29 +16,42 @@ import 'package:shared_preferences/shared_preferences.dart';
 class _Permissions extends NotificationService {
   _Permissions(this.notifications, this.exact);
   final bool notifications;
-  final bool exact;
+  bool exact;
+  int exactAccessRequests = 0;
   @override
   Future<bool> areNotificationsEnabled() async => notifications;
   @override
   Future<bool> canScheduleExactAlarms() async => exact;
+
+  @override
+  Future<bool> requestExactAlarmsPermission() async {
+    exactAccessRequests++;
+    exact = true;
+    return true;
+  }
 }
 
 Future<AppLocalizations> _open(WidgetTester tester, String language,
-    {bool notifications = true, bool exact = true}) async {
+    {bool notifications = true,
+    bool exact = true,
+    NotificationService? notificationService}) async {
   tester.view.physicalSize = const Size(1000, 2400);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(ProviderScope(
     overrides: [
-      notificationServiceProvider
-          .overrideWithValue(_Permissions(notifications, exact))
+      notificationServiceProvider.overrideWithValue(
+          notificationService ?? _Permissions(notifications, exact))
     ],
     child: MaterialApp(
       locale: Locale(language),
       supportedLocales: AppLocalizations.supportedLocales,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
-      theme: ThemeData(extensions: const [SalatDesignTokens.dark]),
+      theme: ThemeData(
+        extensions: const [SalatDesignTokens.dark],
+        splashFactory: NoSplash.splashFactory,
+      ),
       home: const AppSettingsPage(),
     ),
   ));
@@ -80,6 +93,10 @@ void main() {
       expect(find.text(l10n.settingsAdhanVoice), findsOneWidget);
       expect(find.text(l10n.settingsPreFajrDescription), findsOneWidget);
       expect(find.text(l10n.settingsLicenses), findsOneWidget);
+      expect(find.text(l10n.privacyTitle), findsOneWidget);
+      expect(find.text(l10n.supportTitle), findsOneWidget);
+      expect(find.text(l10n.privacySupportGroup), findsOneWidget);
+      expect(find.text('StructaCode'), findsOneWidget);
       expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
       expect(find.text(l10n.settingsAsr), findsOneWidget);
       expect(find.text(l10n.settingsHighLatitude), findsOneWidget);
@@ -152,4 +169,23 @@ void main() {
       });
     }
   }
+
+  testWidgets('exact alarm access opens only from the settings action',
+      (tester) async {
+    final service = _Permissions(true, false);
+    final l10n = await _open(tester, 'en', notificationService: service);
+    expect(service.exactAccessRequests, 0);
+    await tester.tap(find.text(l10n.settingsOkay));
+    await tester.pumpAndSettle();
+
+    final action = find.byKey(const ValueKey('settings-exact-alarm-access'));
+    await tester.ensureVisible(action);
+    expect(action, findsOneWidget);
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+
+    expect(service.exactAccessRequests, 1);
+    expect(find.byKey(const ValueKey('settings-exact-alarm-access')),
+        findsNothing);
+  });
 }

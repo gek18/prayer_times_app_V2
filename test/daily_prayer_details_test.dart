@@ -127,7 +127,8 @@ void main() {
       find.bySemanticsLabel(RegExp(r'الشروق.*مؤشر شمسي')),
       findsOneWidget,
     );
-    expect(find.text('مؤشر شمسي'), findsOneWidget);
+    expect(find.text('الشروق مؤشر شمسي، وليس صلاة'), findsNothing);
+    expect(find.byIcon(Icons.wb_sunny_outlined), findsAtLeastNWidgets(1));
     expect(find.text('طريقة الحساب'), findsOneWidget);
     expect(find.text(liveDay.profile.methodName), findsOneWidget);
     expect(
@@ -143,6 +144,20 @@ void main() {
       liveDay.date.day - 1,
     );
     final yesterdayResult = viewModel.dayResultForDate(yesterday)!;
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('daily-previous-day')),
+        matching: find.byIcon(Icons.chevron_right),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('daily-next-day')),
+        matching: find.byIcon(Icons.chevron_left),
+      ),
+      findsOneWidget,
+    );
     await tester.tap(find.byKey(const ValueKey<String>('daily-previous-day')));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey<String>('daily-return-to-today')),

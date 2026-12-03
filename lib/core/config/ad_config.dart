@@ -1,7 +1,16 @@
 import 'dart:io' show Platform;
+import 'package:google_mobile_ads/google_mobile_ads.dart';
+
+enum AdPlacement { home, hisnAlMuslim, qiblah }
 
 /// AdMob identifiers for production and explicit test builds.
 abstract final class AdConfig {
+  static const AdRequest request = AdRequest(nonPersonalizedAds: true);
+  static const Set<AdPlacement> bannerPlacements = {AdPlacement.home};
+  static const Set<AdPlacement> interstitialPlacements = {
+    AdPlacement.hisnAlMuslim,
+  };
+
   static const bool testMode = bool.fromEnvironment(
     'ADMOB_TEST_MODE',
     defaultValue: false,
@@ -55,4 +64,10 @@ abstract final class AdConfig {
         isIOS: Platform.isIOS,
         testMode: testMode,
       );
+
+  static String? bannerUnitIdFor(AdPlacement placement) =>
+      bannerPlacements.contains(placement) ? bannerUnitId : null;
+
+  static String? interstitialUnitIdFor(AdPlacement placement) =>
+      interstitialPlacements.contains(placement) ? interstitialUnitId : null;
 }

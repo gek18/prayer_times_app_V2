@@ -140,11 +140,6 @@ class _HeroContent extends StatelessWidget {
                       color: palette.accent,
                     ),
                   ),
-                  SizedBox(width: tokens.space1),
-                  Text(
-                    l10n.sunriseNotPrayer,
-                    style: salatTextStyle(context, tokens.bodySmall),
-                  ),
                 ],
               ),
             ],

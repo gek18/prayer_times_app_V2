@@ -7,10 +7,6 @@
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>نحتاج موقعك لحساب مواقيت الصلاة بدقة.</string>
 
-    <!-- تتبع الإعلانات (اختياري) -->
-    <key>NSUserTrackingUsageDescription</key>
-    <string>نستخدم هذا المعرف لعرض إعلانات مناسبة لك داخل التطبيق.</string>
-
     <!-- معلومات التطبيق -->
     <key>CFBundleDevelopmentRegion</key>
     <string>$(DEVELOPMENT_LANGUAGE)</string>

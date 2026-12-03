@@ -13,6 +13,19 @@ void main() {
       );
     });
 
+    test('every configured ad request is explicitly non-personalized', () {
+      expect(AdConfig.request.nonPersonalizedAds, isTrue);
+    });
+
+    test('advertising formats are limited to the approved placements', () {
+      expect(AdConfig.bannerPlacements, {AdPlacement.home});
+      expect(AdConfig.interstitialPlacements, {AdPlacement.hisnAlMuslim});
+      expect(AdConfig.bannerUnitIdFor(AdPlacement.qiblah), isNull);
+      expect(AdConfig.interstitialUnitIdFor(AdPlacement.qiblah), isNull);
+      expect(AdConfig.bannerUnitIdFor(AdPlacement.hisnAlMuslim), isNull);
+      expect(AdConfig.interstitialUnitIdFor(AdPlacement.home), isNull);
+    });
+
     test('selects production unit IDs for each platform', () {
       expect(
         AdConfig.bannerFor(isAndroid: true, isIOS: false, testMode: false),

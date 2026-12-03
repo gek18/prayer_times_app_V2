@@ -89,6 +89,7 @@ Future<void> tapSettings(WidgetTester tester, String key) async {
 Future<void> chooseSettings(WidgetTester tester, String key, int index) async {
   await tapSettings(tester, key);
   await tapSettings(tester, 'settings-choice-$index');
+  await tapSettings(tester, 'settings-choice-save');
 }
 
 Future<void> captureSettings(WidgetTester tester, String name) async {

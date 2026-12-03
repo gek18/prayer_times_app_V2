@@ -1,11 +1,11 @@
 # yaml-language-server: $schema=https://codemagic.io/codemagic-schema.json
 workflows:
   ios_debug_unsigned:
-    name: iOS Debug unsigned (Flutter 3.38.6 / Xcode 26.4)
+    name: iOS Debug unsigned (Flutter 3.47.9 / Xcode 26.4)
     max_build_duration: 120
     instance_type: mac_mini_m2
     environment:
-      flutter: 3.38.6
+      flutter: 3.47.9
       xcode: 26.4
       cocoapods: 1.16.2
     scripts:
@@ -14,7 +14,7 @@ workflows:
           set -euo pipefail
           mkdir -p build/codemagic-logs
           {
-            echo 'Expected Flutter 3.38.6, Dart 3.10.7, Xcode 26.4.x, CocoaPods 1.16.2'
+            echo 'Expected Flutter 3.47.9, Dart 3.13.7, Xcode 26.4.x, CocoaPods 1.16.2'
             flutter --version
             dart --version
             xcodebuild -version
@@ -24,8 +24,8 @@ workflows:
           dart_output=$(dart --version 2>&1)
           xcode_version=$(xcodebuild -version | awk 'NR == 1 { print $2 }')
           pod_version=$(pod --version)
-          test "$flutter_version" = "3.38.6"
-          printf '%s\n' "$dart_output" | grep -Fq '3.10.7'
+          test "$flutter_version" = "3.47.9"
+          printf '%s\n' "$dart_output" | grep -Fq '3.13.7'
           case "$xcode_version" in 26.4*) ;; *) echo "Expected Xcode 26.4.x, got $xcode_version" >&2; exit 1 ;; esac
           test "$pod_version" = "1.16.2"
       - name: Get locked Flutter packages
@@ -85,7 +85,7 @@ workflows:
           flutter_native_splash FlutterNativeSplashPlugin
           flutter_qiblah FlutterQiblahPlugin
           flutter_timezone FlutterTimezonePlugin
-          geocoding_ios GeocodingPlugin
+          geocoding_darwin GeocodingPlugin
           geolocator_apple GeolocatorPlugin
           google_mobile_ads FLTGoogleMobileAdsPlugin
           integration_test IntegrationTestPlugin
@@ -107,7 +107,7 @@ workflows:
           report=build/codemagic-logs/runner-app-inspection.txt
           test -d "$app"
           plutil -lint ios/Runner.xcodeproj/project.pbxproj ios/Runner/Info.plist "$app/Info.plist" | tee "$report"
-          privacy_manifest="$app/geocoding_ios_privacy.bundle/PrivacyInfo.xcprivacy"
+          privacy_manifest="$app/geocoding_darwin_privacy.bundle/PrivacyInfo.xcprivacy"
           test -s "$privacy_manifest"
           plutil -lint "$privacy_manifest" | tee -a "$report"
           bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")
@@ -173,7 +173,7 @@ workflows:
       ios_signing:
         distribution_type: app_store
         bundle_identifier: com.wisam.salatTime
-      flutter: 3.38.6
+      flutter: 3.47.9
       xcode: 26.4
       cocoapods: 1.16.2
     # No triggering events: Codemagic allows this workflow to be started manually only.
@@ -187,10 +187,10 @@ workflows:
           xcode_output=$(xcodebuild -version)
           printf '%s\n' "$xcode_output"
           pod --version
-          test "$(flutter --version --machine | python3 -c 'import json,sys; print(json.load(sys.stdin)["frameworkVersion"])')" = "3.38.6"
+          test "$(flutter --version --machine | python3 -c 'import json,sys; print(json.load(sys.stdin)["frameworkVersion"])')" = "3.47.9"
           case "$dart_output" in
-            'Dart SDK version: 3.10.7 '*) ;;
-            *) echo "Expected Dart 3.10.7, got: $dart_output" >&2; exit 1 ;;
+            'Dart SDK version: 3.13.7 '*) ;;
+            *) echo "Expected Dart 3.13.7, got: $dart_output" >&2; exit 1 ;;
           esac
           xcode_version=$(printf '%s\n' "$xcode_output" | awk 'NR == 1 { print $2 }')
           case "$xcode_version" in
@@ -256,7 +256,7 @@ workflows:
           set -euo pipefail
           app=$(find build/ios/archive -type d -name Runner.app -print -quit)
           test -n "$app"
-          privacy_manifest="$app/geocoding_ios_privacy.bundle/PrivacyInfo.xcprivacy"
+          privacy_manifest="$app/geocoding_darwin_privacy.bundle/PrivacyInfo.xcprivacy"
           test -s "$privacy_manifest"
           plutil -lint "$privacy_manifest"
     artifacts:
@@ -274,7 +274,7 @@ workflows:
       ios_signing:
         distribution_type: app_store
         bundle_identifier: com.wisam.salatTime
-      flutter: 3.38.6
+      flutter: 3.47.9
       xcode: 26.4
       cocoapods: 1.16.2
     # No triggering events: start this workflow manually in Codemagic.
@@ -288,10 +288,10 @@ workflows:
           xcode_output=$(xcodebuild -version)
           printf '%s\n' "$xcode_output"
           pod --version
-          test "$(flutter --version --machine | python3 -c 'import json,sys; print(json.load(sys.stdin)["frameworkVersion"])')" = "3.38.6"
+          test "$(flutter --version --machine | python3 -c 'import json,sys; print(json.load(sys.stdin)["frameworkVersion"])')" = "3.47.9"
           case "$dart_output" in
-            'Dart SDK version: 3.10.7 '*) ;;
-            *) echo "Expected Dart 3.10.7, got: $dart_output" >&2; exit 1 ;;
+            'Dart SDK version: 3.13.7 '*) ;;
+            *) echo "Expected Dart 3.13.7, got: $dart_output" >&2; exit 1 ;;
           esac
           xcode_version=$(printf '%s\n' "$xcode_output" | awk 'NR == 1 { print $2 }')
           case "$xcode_version" in
@@ -358,7 +358,7 @@ workflows:
           set -euo pipefail
           app=$(find build/ios/archive -type d -name Runner.app -print -quit)
           test -n "$app"
-          privacy_manifest="$app/geocoding_ios_privacy.bundle/PrivacyInfo.xcprivacy"
+          privacy_manifest="$app/geocoding_darwin_privacy.bundle/PrivacyInfo.xcprivacy"
           test -s "$privacy_manifest"
           plutil -lint "$privacy_manifest"
       - name: Gate App Store Connect publishing on IPA and privacy checks
@@ -371,10 +371,10 @@ workflows:
           fi
           app=$(find build/ios/archive -type d -name Runner.app -print -quit)
           test -n "$app"
-          privacy_manifest="$app/geocoding_ios_privacy.bundle/PrivacyInfo.xcprivacy"
+          privacy_manifest="$app/geocoding_darwin_privacy.bundle/PrivacyInfo.xcprivacy"
           test -s "$privacy_manifest"
           plutil -lint "$privacy_manifest"
-          echo 'Pre-upload checks passed: one non-empty IPA and valid geocoding_ios privacy manifest.'
+          echo 'Pre-upload checks passed: one non-empty IPA and valid geocoding_darwin privacy manifest.'
     artifacts:
       - build/ios/ipa/*.ipa
       - build/codemagic-logs/*.log
@@ -394,7 +394,7 @@ workflows:
       ios_signing:
         distribution_type: ad_hoc
         bundle_identifier: com.wisam.salatTime
-      flutter: 3.38.6
+      flutter: 3.47.9
       xcode: 26.4
       cocoapods: 1.16.2
     scripts:
@@ -404,8 +404,8 @@ workflows:
           flutter --version
           dart_output=$(dart --version 2>&1)
           xcode_output=$(xcodebuild -version)
-          test "$(flutter --version --machine | python3 -c 'import json,sys; print(json.load(sys.stdin)["frameworkVersion"])')" = "3.38.6"
-          case "$dart_output" in 'Dart SDK version: 3.10.7 '*) ;; *) echo 'Expected Dart 3.10.7' >&2; exit 1 ;; esac
+          test "$(flutter --version --machine | python3 -c 'import json,sys; print(json.load(sys.stdin)["frameworkVersion"])')" = "3.47.9"
+          case "$dart_output" in 'Dart SDK version: 3.13.7 '*) ;; *) echo 'Expected Dart 3.13.7' >&2; exit 1 ;; esac
           xcode_version=$(printf '%s\n' "$xcode_output" | awk 'NR == 1 { print $2 }')
           case "$xcode_version" in 26.4|26.4.*) ;; *) echo "Expected Xcode 26.4.x, got: $xcode_version" >&2; exit 1 ;; esac
           test "$(pod --version)" = "1.16.2"
@@ -467,7 +467,7 @@ workflows:
           set -euo pipefail
           app=$(find build/ios/archive -type d -name Runner.app -print -quit)
           test -n "$app"
-          manifest="$app/geocoding_ios_privacy.bundle/PrivacyInfo.xcprivacy"
+          manifest="$app/geocoding_darwin_privacy.bundle/PrivacyInfo.xcprivacy"
           test -s "$manifest"
           plutil -lint "$manifest"
           ipa_files=(build/ios/ipa/*.ipa)

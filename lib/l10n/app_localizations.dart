@@ -1131,6 +1131,12 @@ abstract class AppLocalizations {
   /// **'Exact alarms are disabled'**
   String get settingsExactAlarmsDisabled;
 
+  /// No description provided for @settingsExactAlarmAccessAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow exact alarms'**
+  String get settingsExactAlarmAccessAction;
+
   /// No description provided for @settingsAdvancedCalculation.
   ///
   /// In en, this message translates to:
@@ -1286,6 +1292,84 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'About'**
   String get settingsAbout;
+
+  /// No description provided for @aboutDeveloper.
+  ///
+  /// In en, this message translates to:
+  /// **'Developer'**
+  String get aboutDeveloper;
+
+  /// No description provided for @privacySupportGroup.
+  ///
+  /// In en, this message translates to:
+  /// **'Privacy and support'**
+  String get privacySupportGroup;
+
+  /// No description provided for @privacyTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Privacy'**
+  String get privacyTitle;
+
+  /// No description provided for @privacyLocation.
+  ///
+  /// In en, this message translates to:
+  /// **'Prayer times and Qibla direction are calculated on this device using your selected location. The app saves your selected location and preferences on this device and schedules prayer reminders locally. Platform location and place-name services are used when you choose current location or search for a place.'**
+  String get privacyLocation;
+
+  /// No description provided for @privacyAds.
+  ///
+  /// In en, this message translates to:
+  /// **'If you allow ads through Google’s consent choices, the app requests non-personalized ads only. Google Mobile Ads may process device and request signals for ad delivery, frequency capping, and aggregated reporting. Ads are suppressed when consent or eligibility is unavailable.'**
+  String get privacyAds;
+
+  /// No description provided for @privacyDiagnostics.
+  ///
+  /// In en, this message translates to:
+  /// **'The app does not automatically collect or attach diagnostic data to support requests.'**
+  String get privacyDiagnostics;
+
+  /// No description provided for @privacyPolicy.
+  ///
+  /// In en, this message translates to:
+  /// **'Privacy policy'**
+  String get privacyPolicy;
+
+  /// No description provided for @privacyPolicyPending.
+  ///
+  /// In en, this message translates to:
+  /// **'The full policy page is being prepared. Contact support for privacy questions.'**
+  String get privacyPolicyPending;
+
+  /// No description provided for @privacyOptions.
+  ///
+  /// In en, this message translates to:
+  /// **'Privacy options'**
+  String get privacyOptions;
+
+  /// No description provided for @supportTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Support'**
+  String get supportTitle;
+
+  /// No description provided for @supportEmailFallback.
+  ///
+  /// In en, this message translates to:
+  /// **'No email app could be opened. Copy this address and contact support:'**
+  String get supportEmailFallback;
+
+  /// No description provided for @supportCopyEmail.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy email'**
+  String get supportCopyEmail;
+
+  /// No description provided for @supportEmailCopied.
+  ///
+  /// In en, this message translates to:
+  /// **'Support email copied'**
+  String get supportEmailCopied;
 
   /// No description provided for @settingsDiagnostics.
   ///

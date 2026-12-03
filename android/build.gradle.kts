@@ -7,25 +7,30 @@ buildscript {
     extra.apply {
         set("compileSdkVersion", 36)
         set("targetSdkVersion", 36)
-        set("minSdkVersion", 23)
-        set("kotlin_version", "2.1.0")
+        set("minSdkVersion", 24)
+        set("kotlin_version", "2.2.21")
     }
 
     repositories {
-        google()
-        mavenCentral()
+        google {
+            content {
+                includeGroupByRegex("com\\.android(\\..*)?")
+                includeGroupByRegex("androidx\\.databinding(\\..*)?")
+                includeGroupByRegex("com\\.google\\.testing\\.platform(\\..*)?")
+            }
+        }
+        mavenCentral {
+            content {
+                excludeGroupByRegex("com\\.android(\\..*)?")
+                excludeGroupByRegex("androidx\\.databinding(\\..*)?")
+                excludeGroupByRegex("com\\.google\\.testing\\.platform(\\..*)?")
+            }
+        }
     }
 
     dependencies {
-        classpath("com.android.tools.build:gradle:8.7.2")
-        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.1.0")
-    }
-}
-
-allprojects {
-    repositories {
-        google()
-        mavenCentral()
+        classpath("com.android.tools.build:gradle:8.11.1")
+        classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:2.2.21")
     }
 }
 

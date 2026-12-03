@@ -14,6 +14,9 @@ import 'package:prayer_times_app/presentation/calculation_method_selection_page.
 import 'package:prayer_times_app/presentation/viewmodels/prayer_viewmodel.dart';
 import 'package:prayer_times_app/presentation/location_selection_page.dart';
 import 'package:prayer_times_app/core/theme/salat_design_tokens.dart';
+import 'package:prayer_times_app/core/config/external_links.dart';
+import 'package:prayer_times_app/presentation/settings/privacy_page.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'dart:developer' as developer;
 
 class AppSettingsPage extends ConsumerStatefulWidget {
@@ -30,7 +33,8 @@ class AppSettingsPage extends ConsumerStatefulWidget {
   ConsumerState<AppSettingsPage> createState() => _AppSettingsPageState();
 }
 
-class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
+class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
+    with WidgetsBindingObserver {
   final List<String> muezzins = [
     'yasir.mp3',
     'naseer.mp3',
@@ -78,6 +82,7 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     for (final controller in _offsets.values) {
       controller.dispose();
     }
@@ -88,12 +93,20 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     widget.viewModel?.addListener(_appliedStateChanged);
     _loadSettings();
     _checkPermissions();
   }
 
-  Future<void> _checkPermissions() async {
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _checkPermissions(showPrompt: false);
+    }
+  }
+
+  Future<void> _checkPermissions({bool showPrompt = true}) async {
     final notificationService = ref.read(notificationServiceProvider);
 
     try {
@@ -107,11 +120,27 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
         });
       }
 
-      if (mounted && (!notif || !exact)) {
+      if (showPrompt && mounted && (!notif || !exact)) {
         _showPermissionDialog(notifEnabled: notif, exactAllowed: exact);
       }
     } catch (e) {
       developer.log("⚠️ Permission check error: $e");
+    }
+  }
+
+  Future<void> _openExactAlarmAccess() async {
+    final service = ref.read(notificationServiceProvider);
+    try {
+      if (!await service.canScheduleExactAlarms()) {
+        await service.requestExactAlarmsPermission();
+      }
+    } catch (error) {
+      developer.log('Exact alarm settings could not be opened: $error');
+    }
+    if (!mounted) return;
+    await _checkPermissions();
+    if (mounted && _exactAlarmsAllowed) {
+      await widget.viewModel?.refreshNotifications();
     }
   }
 
@@ -378,39 +407,23 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
     }
   }
 
-  Future<void> _choose(String title, List<String> labels, int selected,
-      void Function(int) apply) async {
-    final choice = await showModalBottomSheet<int>(
-        context: context,
-        isScrollControlled: true,
-        backgroundColor: context.salatTokens.palette.surface,
-        shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.vertical(
-                top: Radius.circular(context.salatTokens.radiusHero))),
-        builder: (sheetContext) => SafeArea(
-            child: SingleChildScrollView(
-                child: Padding(
-                    padding: EdgeInsets.all(context.salatTokens.space5),
-                    child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text(title, style: context.salatTokens.pageTitle),
-                          SizedBox(height: context.salatTokens.space3),
-                          for (var i = 0; i < labels.length; i++)
-                            SettingsRow(
-                                key: ValueKey('settings-choice-$i'),
-                                title: labels[i],
-                                icon: selected == i
-                                    ? Icons.radio_button_checked
-                                    : Icons.radio_button_unchecked,
-                                selected: selected == i,
-                                onTap: () => Navigator.pop(sheetContext, i)),
-                          SettingsRow(
-                              title: _l10n.locationCancel,
-                              icon: Icons.close,
-                              onTap: () => Navigator.pop(sheetContext)),
-                        ])))));
+  Future<void> _choose(
+    String title,
+    List<String> labels,
+    int selected,
+    void Function(int) apply,
+  ) async {
+    final choice = await Navigator.of(context).push<int>(
+      MaterialPageRoute<int>(
+        builder: (_) => SettingsChoicePage(
+          title: title,
+          options: labels,
+          selectedIndex: selected,
+          saveLabel: _l10n.settingsSave,
+          cancelLabel: _l10n.locationCancel,
+        ),
+      ),
+    );
     if (mounted && choice != null) setState(() => apply(choice));
   }
 
@@ -553,6 +566,13 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
                       ? l.settingsNotificationsDisabled
                       : l.settingsExactAlarmsDisabled,
               isWarning: true),
+          if (!_exactAlarmsAllowed)
+            SettingsRow(
+              key: const ValueKey('settings-exact-alarm-access'),
+              title: l.settingsExactAlarmAccessAction,
+              icon: Icons.alarm_on,
+              onTap: _openExactAlarmAccess,
+            ),
         ],
         if (vm?.notificationSyncPending == true) ...[
           SizedBox(height: t.space3),
@@ -560,7 +580,30 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
               message: _synchronizationMessage, isWarning: true),
         ],
         SizedBox(height: t.space6),
+        SettingsGroup(title: l.privacySupportGroup, children: [
+          SettingsRow(
+              key: const ValueKey('settings-privacy'),
+              title: l.privacyTitle,
+              icon: Icons.privacy_tip_outlined,
+              onTap: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const PrivacyPage(),
+                    ),
+                  )),
+          SettingsRow(
+              key: const ValueKey('settings-support'),
+              title: l.supportTitle,
+              summary: ExternalLinks.supportEmail,
+              icon: Icons.support_agent_outlined,
+              onTap: () => _openSupport()),
+        ]),
+        SizedBox(height: t.space6),
         SettingsGroup(title: l.settingsAbout, children: [
+          SettingsRow(
+              title: l.aboutDeveloper,
+              summary: 'StructaCode',
+              icon: Icons.code,
+              onTap: () => _openDeveloperWebsite()),
           SettingsRow(
               title: l.settingsLicenses,
               icon: Icons.info_outline,
@@ -599,5 +642,22 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage> {
               emphasized: true,
               onPressed: busy || !_hasLoaded ? null : _saveSettings)),
     ]);
+  }
+
+  Future<void> _openDeveloperWebsite() async {
+    try {
+      final opened = await launchUrl(
+        Uri.parse(ExternalLinks.developerWebsite),
+        mode: LaunchMode.externalApplication,
+      );
+      if (!opened && mounted) await showSupportEmailFallback(context);
+    } catch (error) {
+      developer.log('Could not open StructaCode website: $error');
+    }
+  }
+
+  Future<void> _openSupport() async {
+    if (await openSupportEmail()) return;
+    if (mounted) await showSupportEmailFallback(context);
   }
 }

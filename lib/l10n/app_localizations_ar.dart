@@ -593,6 +593,9 @@ class AppLocalizationsAr extends AppLocalizations {
   String get settingsExactAlarmsDisabled => 'الجدولة الدقيقة غير مفعلة';
 
   @override
+  String get settingsExactAlarmAccessAction => 'السماح بالجدولة الدقيقة';
+
+  @override
   String get settingsAdvancedCalculation => 'إعدادات الحساب المتقدمة';
 
   @override
@@ -675,6 +678,50 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get settingsAbout => 'حول التطبيق';
+
+  @override
+  String get aboutDeveloper => 'المطوّر';
+
+  @override
+  String get privacySupportGroup => 'الخصوصية والدعم';
+
+  @override
+  String get privacyTitle => 'الخصوصية';
+
+  @override
+  String get privacyLocation =>
+      'تُحسب مواقيت الصلاة واتجاه القبلة على هذا الجهاز باستخدام موقعك المحدد. يحفظ التطبيق موقعك وتفضيلاتك على هذا الجهاز ويجدول تذكيرات الصلاة محليًا. تُستخدم خدمات النظام للموقع وأسماء الأماكن عند اختيار الموقع الحالي أو البحث عن مكان.';
+
+  @override
+  String get privacyAds =>
+      'إذا سمحت بالإعلانات من خلال خيارات موافقة Google، يطلب التطبيق إعلانات غير مخصصة فقط. قد تعالج خدمات Google Mobile Ads إشارات الجهاز والطلب لعرض الإعلانات وتحديد تكرارها وإعداد تقارير مجمعة. تُوقف الإعلانات عند غياب الموافقة أو الأهلية.';
+
+  @override
+  String get privacyDiagnostics =>
+      'لا يجمع التطبيق بيانات التشخيص تلقائيًا ولا يرفقها بطلبات الدعم.';
+
+  @override
+  String get privacyPolicy => 'سياسة الخصوصية';
+
+  @override
+  String get privacyPolicyPending =>
+      'يجري إعداد صفحة السياسة الكاملة. تواصل مع الدعم لطرح أسئلة الخصوصية.';
+
+  @override
+  String get privacyOptions => 'خيارات الخصوصية';
+
+  @override
+  String get supportTitle => 'الدعم';
+
+  @override
+  String get supportEmailFallback =>
+      'تعذّر فتح تطبيق البريد. انسخ هذا العنوان للتواصل مع الدعم:';
+
+  @override
+  String get supportCopyEmail => 'نسخ البريد الإلكتروني';
+
+  @override
+  String get supportEmailCopied => 'تم نسخ بريد الدعم';
 
   @override
   String get settingsDiagnostics => 'أدوات التشخيص';
