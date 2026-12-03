@@ -24,21 +24,61 @@ workflows:
       - name: Get locked Flutter packages
         script: |
           set -euo pipefail
+          mkdir -p build/codemagic-logs
           lock_before=$(shasum -a 256 pubspec.lock | awk '{ print $1 }')
-          flutter pub get --enforce-lockfile
+          flutter pub get --enforce-lockfile 2>&1 | tee build/codemagic-logs/flutter-pub-get.log
           lock_after=$(shasum -a 256 pubspec.lock | awk '{ print $1 }')
           test "$lock_before" = "$lock_after"
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          metadata = json.loads(Path(".flutter-plugins-dependencies").read_text())
+          enabled = metadata.get("swift_package_manager_enabled", {}).get("ios")
+          if enabled is not False:
+              raise SystemExit("Expected swift_package_manager_enabled.ios to be explicitly false")
+
+          plugins = metadata.get("plugins", {}).get("ios", [])
+          by_name = {plugin.get("name"): plugin for plugin in plugins}
+          required = ("google_mobile_ads", "webview_flutter_wkwebview")
+          for name in required:
+              plugin = by_name.get(name)
+              if plugin is None or plugin.get("native_build") is not True:
+                  raise SystemExit(f"Missing native iOS plugin metadata: {name}")
+          if "webview_flutter_wkwebview" not in by_name["google_mobile_ads"].get("dependencies", []):
+              raise SystemExit("google_mobile_ads metadata no longer declares its WebView plugin dependency")
+
+          diagnostic = {
+              "swift_package_manager_enabled": {"ios": enabled},
+              "ios_plugins": [
+                  {
+                      "name": plugin.get("name"),
+                      "native_build": plugin.get("native_build", True),
+                      "dependencies": plugin.get("dependencies", []),
+                  }
+                  for plugin in plugins
+              ],
+          }
+          output = Path("build/codemagic-logs/ios-plugin-metadata.json")
+          output.parent.mkdir(parents=True, exist_ok=True)
+          output.write_text(json.dumps(diagnostic, indent=2) + "\n")
+          print(json.dumps(diagnostic, indent=2))
+          PY
       - name: Refresh and export CocoaPods lockfile
         script: |
           set -euo pipefail
+          mkdir -p build/codemagic-logs
           cd ios
-          pod install --verbose
+          pod install --verbose 2>&1 | tee ../build/codemagic-logs/pod-install.log
           test -s Podfile.lock
+          grep -Fq 'google_mobile_ads (' Podfile.lock
+          grep -Fq 'webview_flutter_wkwebview (' Podfile.lock
           cd ..
           grep -Fq 'com.wisam.salatTime' ios/Runner.xcodeproj/project.pbxproj
       - name: Build unsigned iOS Debug integration app
         script: |
           set -o pipefail
+          mkdir -p build
           flutter build ios --debug --no-codesign -v 2>&1 | tee build/ios-pod-refresh-build.log
       - name: Verify iOS app identity and privacy manifest
         script: |
@@ -54,6 +94,7 @@ workflows:
       - ios/Podfile.lock
       - build/ios/iphoneos/Runner.app/**
       - build/ios-pod-refresh-build.log
+      - build/codemagic-logs/ios-plugin-metadata.json
       - /tmp/xcodebuild_logs/*.log
 
   ios_debug_unsigned:
@@ -138,19 +179,22 @@ workflows:
           done <<'PLUGIN_MAP'
           flutter_compass_v2 FlutterCompassPlugin
           flutter_local_notifications FlutterLocalNotificationsPlugin
-          flutter_native_splash FlutterNativeSplashPlugin
           flutter_qiblah FlutterQiblahPlugin
           flutter_timezone FlutterTimezonePlugin
           geocoding_darwin GeocodingPlugin
           geolocator_apple GeolocatorPlugin
           google_mobile_ads FLTGoogleMobileAdsPlugin
           integration_test IntegrationTestPlugin
-          path_provider_foundation PathProviderPlugin
+          package_info_plus FPPPackageInfoPlusPlugin
+          url_launcher_ios URLLauncherPlugin
           permission_handler_apple PermissionHandlerPlugin
           shared_preferences_foundation SharedPreferencesPlugin
           webview_flutter_wkwebview WebViewFlutterPlugin
           workmanager_apple WorkmanagerPlugin
           PLUGIN_MAP
+          dart_registrant=.dart_tool/flutter_build/dart_plugin_registrant.dart
+          test -s "$dart_registrant"
+          grep -Fq 'path_provider_foundation.PathProviderFoundation.registerWith()' "$dart_registrant"
       - name: Build unsigned iOS Debug with Xcode
         script: |
           set -o pipefail
