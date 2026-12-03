@@ -1,5 +1,61 @@
 # yaml-language-server: $schema=https://codemagic.io/codemagic-schema.json
 workflows:
+  ios_pod_lock_refresh:
+    name: iOS CocoaPods lock refresh and debug integration (manual)
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+    environment:
+      flutter: 3.47.9
+      xcode: 26.4
+      cocoapods: 1.16.2
+    # No triggering events or publishing: start this workflow manually.
+    scripts:
+      - name: Verify pinned iOS integration toolchain
+        script: |
+          set -euo pipefail
+          test "$(flutter --version --machine | python3 -c 'import json,sys; print(json.load(sys.stdin)["frameworkVersion"])')" = "3.47.9"
+          dart --version 2>&1 | grep -Fq '3.13.7'
+          xcode_version=$(xcodebuild -version | awk 'NR == 1 { print $2 }')
+          case "$xcode_version" in 26.4|26.4.*) ;; *) echo "Expected Xcode 26.4.x, got $xcode_version" >&2; exit 1 ;; esac
+          test "$(pod --version)" = "1.16.2"
+          test "$(awk '/^version:[[:space:]]*/ { print $2; exit }' pubspec.yaml)" = "3.2.0+2"
+          grep -Eq "^platform :ios, '15\.0'$" ios/Podfile
+          grep -Fq 'PRODUCT_BUNDLE_IDENTIFIER = com.wisam.salatTime;' ios/Runner.xcodeproj/project.pbxproj
+      - name: Get locked Flutter packages
+        script: |
+          set -euo pipefail
+          lock_before=$(shasum -a 256 pubspec.lock | awk '{ print $1 }')
+          flutter pub get --enforce-lockfile
+          lock_after=$(shasum -a 256 pubspec.lock | awk '{ print $1 }')
+          test "$lock_before" = "$lock_after"
+      - name: Refresh and export CocoaPods lockfile
+        script: |
+          set -euo pipefail
+          cd ios
+          pod install --verbose
+          test -s Podfile.lock
+          cd ..
+          grep -Fq 'com.wisam.salatTime' ios/Runner.xcodeproj/project.pbxproj
+      - name: Build unsigned iOS Debug integration app
+        script: |
+          set -o pipefail
+          flutter build ios --debug --no-codesign -v 2>&1 | tee build/ios-pod-refresh-build.log
+      - name: Verify iOS app identity and privacy manifest
+        script: |
+          set -euo pipefail
+          app=build/ios/iphoneos/Runner.app
+          test -d "$app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = "com.wisam.salatTime"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$app/Info.plist")" = "15.0"
+          privacy_manifest="$app/geocoding_darwin_privacy.bundle/PrivacyInfo.xcprivacy"
+          test -s "$privacy_manifest"
+          plutil -lint "$privacy_manifest"
+    artifacts:
+      - ios/Podfile.lock
+      - build/ios/iphoneos/Runner.app/**
+      - build/ios-pod-refresh-build.log
+      - /tmp/xcodebuild_logs/*.log
+
   ios_debug_unsigned:
     name: iOS Debug unsigned (Flutter 3.47.9 / Xcode 26.4)
     max_build_duration: 120

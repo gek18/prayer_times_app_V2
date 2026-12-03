@@ -338,12 +338,7 @@ void main() {
       (tester) async {
     final vm = await _open(tester, const Size(390, 844));
     await _tap(tester, 'settings-voice');
-    final cancel = find.text(
-        AppLocalizations.of(tester.element(find.byType(AppSettingsPage)))
-            .locationCancel);
-    await tester.ensureVisible(cancel);
-    await tester.tap(cancel);
-    await _pump(tester);
+    await _tap(tester, 'settings-choice-cancel');
     await _tap(tester, 'settings-offsets');
     expect(find.byType(TextField), findsNWidgets(6));
     await tester.enterText(find.byKey(const ValueKey('offset-fajr')), '12');
@@ -379,6 +374,7 @@ void main() {
       await _tap(tester, 'open-settings');
       await _tap(tester, 'settings-asr');
       await _tap(tester, 'settings-choice-1');
+      await _tap(tester, 'settings-choice-save');
       await _applyCairo(tester, locations);
       final l =
           AppLocalizations.of(tester.element(find.byType(AppSettingsPage)));

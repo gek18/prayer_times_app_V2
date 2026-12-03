@@ -311,7 +311,7 @@ void main() {
       findsOneWidget,
     );
     expect(find.text('الحدث الشمسي القادم'), findsOneWidget);
-    expect(find.text('الشروق مؤشر شمسي، وليس صلاة'), findsOneWidget);
+    expect(find.text('مؤشر شمسي'), findsOneWidget);
     expect(
       find.byKey(const ValueKey<String>('prayer-status-الشروق-upcoming')),
       findsOneWidget,
