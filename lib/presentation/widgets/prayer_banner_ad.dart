@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:prayer_times_app/core/config/ad_config.dart';
 import 'package:prayer_times_app/core/services/ads_consent_coordinator.dart';
+import 'package:prayer_times_app/core/services/foreground_ad_recovery.dart';
 
 class BannerRetryController {
   BannerRetryController({
@@ -17,43 +18,31 @@ class BannerRetryController {
       Duration(seconds: 2),
       Duration(seconds: 4),
     ],
-  }) : _delays = delays;
+    Duration recoveryInterval = const Duration(seconds: 60),
+  }) : _recovery = ForegroundAdRecovery(
+          canRetry: canRetry,
+          onRetry: onRetry,
+          fastDelays: delays,
+          recoveryInterval: recoveryInterval,
+        );
 
   final bool Function() canRetry;
   final void Function() onRetry;
-  final List<Duration> _delays;
-  Timer? _timer;
-  int _attempt = 0;
-  bool _disposed = false;
+  final ForegroundAdRecovery _recovery;
 
-  void schedule() {
-    if (_disposed ||
-        _timer != null ||
-        !canRetry() ||
-        _attempt >= _delays.length) {
-      return;
-    }
-    final delay = _delays[_attempt++];
-    _timer = Timer(delay, () {
-      _timer = null;
-      if (!_disposed && canRetry()) onRetry();
-    });
-  }
+  bool get isPending => _recovery.isPending;
 
-  void cancel() {
-    _timer?.cancel();
-    _timer = null;
-  }
+  void schedule() => _recovery.schedule();
 
-  void reset() {
-    cancel();
-    _attempt = 0;
-  }
+  void cancel() => _recovery.cancel();
 
-  void dispose() {
-    cancel();
-    _disposed = true;
-  }
+  void retryNow() => _recovery.retryNow();
+
+  void reset() => _recovery.reset();
+
+  void setForeground(bool value) => _recovery.setForeground(value);
+
+  void dispose() => _recovery.dispose();
 }
 
 class PrayerBannerAd extends ConsumerStatefulWidget {
@@ -70,6 +59,7 @@ class _PrayerBannerAdState extends ConsumerState<PrayerBannerAd>
   bool _isLoaded = false;
   bool _loading = false;
   bool _isInForeground = true;
+  bool _permanentLoadFailure = false;
   int _loadGeneration = 0;
   int? _activeRequestGeneration;
   late final BannerRetryController _retry;
@@ -81,10 +71,11 @@ class _PrayerBannerAdState extends ConsumerState<PrayerBannerAd>
     WidgetsBinding.instance.addObserver(this);
     _consent = ref.read(adsConsentCoordinatorProvider);
     _retry = BannerRetryController(
-      canRetry: () => mounted && _isInForeground && _consent.consentAllowsAds,
-      onRetry: () => unawaited(
-        _loadBanner(ensureReadiness: !_consent.adsAuthorized),
-      ),
+      canRetry: () => mounted && _isInForeground && _consent.canRecoverAds,
+      onRetry: () => unawaited(_loadBanner(
+        ensureReadiness: !_consent.adsAuthorized,
+        recoverAuthorization: true,
+      )),
     );
     _consent.addListener(_consentChanged);
     unawaited(_loadBanner());
@@ -97,15 +88,22 @@ class _PrayerBannerAdState extends ConsumerState<PrayerBannerAd>
       _bannerAd?.dispose();
       _bannerAd = null;
       if (mounted) setState(() => _isLoaded = false);
-      if (_consent.consentAllowsAds) _retry.schedule();
-    } else {
+      if (_consent.canRecoverAds) _retry.schedule();
+    } else if (_isInForeground) {
       unawaited(_loadBanner(ensureReadiness: false));
     }
   }
 
-  Future<void> _loadBanner({bool ensureReadiness = true}) async {
+  Future<void> _loadBanner({
+    bool ensureReadiness = true,
+    bool recoverAuthorization = false,
+  }) async {
     final unitId = widget.adUnitId;
-    if (!mounted || unitId == null || _loading || _bannerAd != null) {
+    if (!mounted ||
+        unitId == null ||
+        _loading ||
+        _bannerAd != null ||
+        _permanentLoadFailure) {
       if (unitId == null) {
         developer.log(
           '[AdMob] banner platform=${Platform.operatingSystem} unavailable test_mode=${AdConfig.testMode}',
@@ -119,7 +117,9 @@ class _PrayerBannerAdState extends ConsumerState<PrayerBannerAd>
     var sdkReady = _consent.adsAuthorized;
     if (ensureReadiness || !sdkReady) {
       try {
-        sdkReady = await _consent.start();
+        sdkReady = await (recoverAuthorization
+            ? _consent.recover()
+            : _consent.start());
       } catch (error, stackTrace) {
         developer.log(
           '[AdMob] banner readiness failed test_mode=${AdConfig.testMode}',
@@ -132,11 +132,17 @@ class _PrayerBannerAdState extends ConsumerState<PrayerBannerAd>
       _finishStaleRequest(generation);
       return;
     }
+    if (!_isInForeground) {
+      _loading = false;
+      _activeRequestGeneration = null;
+      if (_consent.canRecoverAds) _retry.schedule();
+      return;
+    }
     if (!sdkReady || !_consent.adsAuthorized) {
       _loading = false;
       _activeRequestGeneration = null;
       developer.log('[AdMob] banner skipped; SDK not ready or consent denied');
-      if (_consent.consentAllowsAds) _scheduleRetry(generation);
+      if (_consent.canRecoverAds) _scheduleRetry(generation);
       return;
     }
 
@@ -178,7 +184,12 @@ class _PrayerBannerAdState extends ConsumerState<PrayerBannerAd>
           developer.log(
             '[AdMob] banner platform=${Platform.operatingSystem} load_failed code=${error.code} domain=${error.domain} test_mode=${AdConfig.testMode}',
           );
-          _scheduleRetry(_loadGeneration);
+          if (isTransientAdLoadError(error.code)) {
+            _scheduleRetry(_loadGeneration);
+          } else {
+            _permanentLoadFailure = true;
+            _retry.reset();
+          }
         },
       ),
       request: AdConfig.request,
@@ -199,7 +210,8 @@ class _PrayerBannerAdState extends ConsumerState<PrayerBannerAd>
         '[AdMob] banner load request failed test_mode=${AdConfig.testMode}',
         stackTrace: stackTrace,
       );
-      _scheduleRetry(_loadGeneration);
+      _permanentLoadFailure = true;
+      _retry.reset();
     }
   }
 
@@ -214,7 +226,7 @@ class _PrayerBannerAdState extends ConsumerState<PrayerBannerAd>
     if (mounted && _bannerAd == null) {
       if (_consent.adsAuthorized) {
         unawaited(_loadBanner(ensureReadiness: false));
-      } else if (_consent.consentAllowsAds) {
+      } else if (_consent.canRecoverAds) {
         _retry.schedule();
       }
     }
@@ -222,12 +234,18 @@ class _PrayerBannerAdState extends ConsumerState<PrayerBannerAd>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _isInForeground = state == AppLifecycleState.resumed;
+    final isInForeground = state == AppLifecycleState.resumed;
+    _isInForeground = isInForeground;
+    _retry.setForeground(isInForeground);
     if (state != AppLifecycleState.resumed) {
-      _retry.cancel();
       return;
     }
-    if (_bannerAd == null && !_loading && _consent.adsAuthorized) {
+    if (_retry.isPending) {
+      _retry.retryNow();
+    } else if (_bannerAd == null &&
+        !_loading &&
+        !_permanentLoadFailure &&
+        _consent.canRecoverAds) {
       unawaited(_loadBanner());
     }
   }

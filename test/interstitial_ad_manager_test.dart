@@ -1,8 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prayer_times_app/core/services/ads_consent_coordinator.dart';
+import 'package:prayer_times_app/core/services/foreground_ad_recovery.dart';
 import 'package:prayer_times_app/core/services/interstitial_ad_manager.dart';
 
 void main() {
@@ -151,6 +153,7 @@ void main() {
       final loader = _FakeInterstitialAdLoader(deferLoad: true);
       final manager = InterstitialAdManager(
         readinessCheck: coordinator.start,
+        recoveryReadinessCheck: coordinator.recover,
         coordinator: coordinator,
         loader: loader,
         adUnitId: 'test-unit',
@@ -262,6 +265,164 @@ void main() {
       manager.dispose();
     });
 
+    testWidgets(
+        'recovers a failed preload after the 60-second foreground interval',
+        (tester) async {
+      final loader = _FakeInterstitialAdLoader(returnAd: false);
+      final manager = InterstitialAdManager(
+        readiness: Future<bool>.value(true),
+        loader: loader,
+        adUnitId: 'test-unit',
+      );
+      addTearDown(manager.dispose);
+
+      await manager.start();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(seconds: 4));
+      expect(loader.loadCount, 4);
+
+      loader.returnAd = true;
+      await tester.pump(const Duration(seconds: 60));
+      expect(loader.loadCount, 5);
+      expect(loader.handles, hasLength(1));
+
+      await tester.pump(const Duration(seconds: 60));
+      expect(loader.loadCount, 5);
+    });
+
+    testWidgets('does not retry permanent load configuration failures',
+        (tester) async {
+      final loader = _FakeInterstitialAdLoader(permanentFailure: true);
+      final manager = InterstitialAdManager(
+        readiness: Future<bool>.value(true),
+        loader: loader,
+        adUnitId: 'test-unit',
+      );
+      addTearDown(manager.dispose);
+
+      await manager.start();
+      await tester.pump(const Duration(seconds: 67));
+
+      expect(loader.loadCount, 1);
+    });
+
+    testWidgets('recovers transient SDK readiness after fast retries',
+        (tester) async {
+      var networkAvailable = false;
+      var readinessCalls = 0;
+      final loader = _FakeInterstitialAdLoader();
+      final manager = InterstitialAdManager(
+        readinessCheck: () async {
+          readinessCalls++;
+          return networkAvailable;
+        },
+        loader: loader,
+        adUnitId: 'test-unit',
+      );
+      addTearDown(manager.dispose);
+
+      await manager.start();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(seconds: 4));
+      expect(readinessCalls, 4);
+      expect(loader.loadCount, 0);
+
+      networkAvailable = true;
+      await tester.pump(const Duration(seconds: 60));
+      await tester.pump();
+      expect(readinessCalls, 5);
+      expect(loader.loadCount, 1);
+    });
+
+    testWidgets(
+        'cancels recovery while paused and retries immediately on resume',
+        (tester) async {
+      final loader = _FakeInterstitialAdLoader(returnAd: false);
+      final manager = InterstitialAdManager(
+        readiness: Future<bool>.value(true),
+        loader: loader,
+        adUnitId: 'test-unit',
+      );
+      addTearDown(manager.dispose);
+
+      await manager.start();
+      WidgetsBinding.instance.handleAppLifecycleStateChanged(
+        AppLifecycleState.paused,
+      );
+      await tester.pump(const Duration(seconds: 60));
+      expect(loader.loadCount, 1);
+
+      loader.returnAd = true;
+      WidgetsBinding.instance.handleAppLifecycleStateChanged(
+        AppLifecycleState.resumed,
+      );
+      await tester.pump();
+      expect(loader.loadCount, 2);
+      expect(loader.handles, hasLength(1));
+    });
+
+    testWidgets('cancels recovery when UMP authorization is restricted',
+        (tester) async {
+      final consentPlatform = _TestConsentPlatform();
+      final coordinator = AdsConsentCoordinator(platform: consentPlatform);
+      await coordinator.start();
+      final loader = _FakeInterstitialAdLoader(returnAd: false);
+      final manager = InterstitialAdManager(
+        readinessCheck: coordinator.start,
+        recoveryReadinessCheck: coordinator.recover,
+        coordinator: coordinator,
+        loader: loader,
+        adUnitId: 'test-unit',
+      );
+      addTearDown(manager.dispose);
+      addTearDown(coordinator.dispose);
+
+      await manager.start();
+      expect(loader.loadCount, 1);
+      consentPlatform.mayRequestAds = false;
+      await coordinator.showPrivacyOptions();
+      await tester.pump(const Duration(seconds: 60));
+
+      expect(coordinator.canRecoverAds, isFalse);
+      expect(loader.loadCount, 1);
+    });
+
+    testWidgets('recovers unresolved consent after network restoration',
+        (tester) async {
+      final consentPlatform = _TestConsentPlatform()
+        ..throwOnRefresh = true
+        ..mayRequestAds = false;
+      final coordinator = AdsConsentCoordinator(platform: consentPlatform);
+      final loader = _FakeInterstitialAdLoader();
+      final manager = InterstitialAdManager(
+        readinessCheck: coordinator.start,
+        recoveryReadinessCheck: coordinator.recover,
+        coordinator: coordinator,
+        loader: loader,
+        adUnitId: 'test-unit',
+      );
+      addTearDown(manager.dispose);
+      addTearDown(coordinator.dispose);
+
+      await manager.start();
+      expect(loader.loadCount, 0);
+      expect(coordinator.canRecoverAds, isTrue);
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(seconds: 4));
+      expect(loader.loadCount, 0);
+
+      consentPlatform
+        ..throwOnRefresh = false
+        ..mayRequestAds = true;
+      await tester.pump(const Duration(seconds: 60));
+      await tester.pump();
+      expect(coordinator.adsAuthorized, isTrue);
+      expect(loader.loadCount, 1);
+    });
+
     testWidgets('late retry completion after disposal schedules no retry',
         (tester) async {
       var readinessCalls = 0;
@@ -292,6 +453,7 @@ void main() {
 
 class _TestConsentPlatform implements AdsConsentPlatform {
   bool mayRequestAds = true;
+  bool throwOnRefresh = false;
 
   @override
   Future<bool> canRequestAds() async => mayRequestAds;
@@ -303,7 +465,9 @@ class _TestConsentPlatform implements AdsConsentPlatform {
   Future<bool> privacyOptionsRequired() async => true;
 
   @override
-  Future<void> refreshConsentAndShowRequiredForm() async {}
+  Future<void> refreshConsentAndShowRequiredForm() async {
+    if (throwOnRefresh) throw StateError('offline');
+  }
 
   @override
   Future<void> showPrivacyOptions() async {}
@@ -318,10 +482,15 @@ InterstitialAdManager _manager(_FakeInterstitialAdLoader loader) {
 }
 
 class _FakeInterstitialAdLoader implements InterstitialAdLoader {
-  _FakeInterstitialAdLoader({this.returnAd = true, this.deferLoad = false});
+  _FakeInterstitialAdLoader({
+    this.returnAd = true,
+    this.deferLoad = false,
+    this.permanentFailure = false,
+  });
 
-  final bool returnAd;
+  bool returnAd;
   bool deferLoad;
+  final bool permanentFailure;
   final handles = <_FakeInterstitialAdHandle>[];
   Completer<InterstitialAdHandle?>? loadCompleter;
   int loadCount = 0;
@@ -329,6 +498,11 @@ class _FakeInterstitialAdLoader implements InterstitialAdLoader {
   @override
   Future<InterstitialAdHandle?> load(String adUnitId) {
     loadCount++;
+    if (permanentFailure) {
+      return Future<InterstitialAdHandle?>.error(
+        const PermanentAdLoadFailure('Invalid ad unit'),
+      );
+    }
     if (deferLoad) {
       loadCompleter = Completer<InterstitialAdHandle?>();
       return loadCompleter!.future;

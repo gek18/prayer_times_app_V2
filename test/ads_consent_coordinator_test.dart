@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:prayer_times_app/core/services/ads_consent_coordinator.dart';
 
 void main() {
@@ -47,6 +48,58 @@ void main() {
       final coordinator = AdsConsentCoordinator(platform: platform);
       addTearDown(coordinator.dispose);
 
+      expect(await coordinator.start(), isTrue);
+      expect(platform.initializeCount, 1);
+    });
+
+    test('recovers unresolved authorization after consent refresh recovers',
+        () async {
+      final platform = _ConsentPlatform()
+        ..throwOnRefresh = true
+        ..mayRequestAds = false;
+      final coordinator = AdsConsentCoordinator(platform: platform);
+      addTearDown(coordinator.dispose);
+
+      expect(await coordinator.start(), isFalse);
+      expect(coordinator.canRecoverAds, isTrue);
+      expect(platform.initializeCount, 0);
+
+      platform
+        ..throwOnRefresh = false
+        ..mayRequestAds = true;
+      expect(await coordinator.start(), isTrue);
+      expect(coordinator.canRecoverAds, isTrue);
+      expect(coordinator.adsAuthorized, isTrue);
+      expect(platform.initializeCount, 1);
+    });
+
+    test('does not recover after a resolved authorization restriction',
+        () async {
+      final platform = _ConsentPlatform()..mayRequestAds = false;
+      final coordinator = AdsConsentCoordinator(platform: platform);
+      addTearDown(coordinator.dispose);
+
+      expect(await coordinator.start(), isFalse);
+      expect(coordinator.canRecoverAds, isFalse);
+      expect(platform.initializeCount, 0);
+    });
+
+    test('keeps unknown UMP status recoverable without authorizing ads',
+        () async {
+      final platform = _ConsentPlatform()
+        ..mayRequestAds = false
+        ..status = ConsentStatus.unknown;
+      final coordinator = AdsConsentCoordinator(platform: platform);
+      addTearDown(coordinator.dispose);
+
+      expect(await coordinator.start(), isFalse);
+      expect(coordinator.canRecoverAds, isTrue);
+      expect(coordinator.adsAuthorized, isFalse);
+      expect(platform.initializeCount, 0);
+
+      platform
+        ..status = ConsentStatus.obtained
+        ..mayRequestAds = true;
       expect(await coordinator.start(), isTrue);
       expect(platform.initializeCount, 1);
     });
@@ -161,6 +214,7 @@ void main() {
           formCount++;
           finishForm = () => onComplete(null);
         },
+        readConsentStatus: () async => ConsentStatus.required,
         consentUpdateTimeout: const Duration(milliseconds: 10),
       );
 
@@ -169,6 +223,7 @@ void main() {
         throwsA(isA<TimeoutException>()),
       );
       lateSuccess!();
+      await Future<void>.delayed(Duration.zero);
 
       expect(formCount, 1);
       expect(platform.nativeConsentFormActive, isTrue);
@@ -238,6 +293,32 @@ void main() {
       finishForm!();
       await Future<void>.delayed(Duration.zero);
       expect(platform.nativeConsentFormActive, isFalse);
+    });
+
+    test('recovery refresh does not present the required form repeatedly',
+        () async {
+      var updates = 0;
+      var forms = 0;
+      final platform = GoogleConsentPlatform(
+        requestConsentInfoUpdate: (parameters, onSuccess, onFailure) {
+          updates++;
+          onSuccess();
+        },
+        showRequiredConsentForm: (onComplete) {
+          forms++;
+          onComplete(null);
+        },
+        readCanRequestAds: () async => false,
+        readConsentStatus: () async => ConsentStatus.required,
+        readPrivacyOptionsRequired: () async => false,
+        initializeAds: () async {},
+      );
+
+      await platform.refreshConsentAndShowRequiredForm();
+      await platform.refreshConsentForRecovery();
+
+      expect(updates, 2);
+      expect(forms, 1);
     });
 
     test('privacy options wait for active consent form ownership', () async {
@@ -402,8 +483,10 @@ void main() {
   });
 }
 
-class _ConsentPlatform implements AdsConsentPlatform {
+class _ConsentPlatform
+    implements AdsConsentPlatform, ConsentStatusAwarePlatform {
   bool mayRequestAds = true;
+  ConsentStatus status = ConsentStatus.notRequired;
   bool privacyRequired = false;
   bool throwOnRefresh = false;
   bool throwOnInitialize = false;
@@ -416,6 +499,9 @@ class _ConsentPlatform implements AdsConsentPlatform {
 
   @override
   Future<bool> canRequestAds() async => mayRequestAds;
+
+  @override
+  Future<ConsentStatus> consentStatus() async => status;
 
   @override
   Future<void> initializeAds() async {

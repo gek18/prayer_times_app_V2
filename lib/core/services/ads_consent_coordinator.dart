@@ -32,6 +32,14 @@ abstract interface class NativeConsentOperationAwarePlatform {
   void setNativeConsentStateChangedCallback(void Function()? callback);
 }
 
+abstract interface class ConsentStatusAwarePlatform {
+  Future<ConsentStatus> consentStatus();
+}
+
+abstract interface class RecoverableConsentPlatform {
+  Future<void> refreshConsentForRecovery();
+}
+
 /// Serializes UMP and Mobile Ads work and grants only non-personalized ads.
 class AdsConsentCoordinator extends ChangeNotifier {
   AdsConsentCoordinator({
@@ -51,6 +59,10 @@ class AdsConsentCoordinator extends ChangeNotifier {
           : null;
   bool get _nativeConsentFormActive =>
       _operationAwarePlatform?.nativeConsentFormActive ?? false;
+  ConsentStatusAwarePlatform? get _consentStatusPlatform =>
+      _platform is ConsentStatusAwarePlatform
+          ? _platform as ConsentStatusAwarePlatform
+          : null;
   final Duration sdkInitializationTimeout;
   Future<bool>? _startOperation;
   Future<void>? _sdkInitialization;
@@ -61,6 +73,7 @@ class AdsConsentCoordinator extends ChangeNotifier {
   bool _disposed = false;
   bool _hasCompletedReadiness = false;
   bool _authorizationRecheckPending = false;
+  bool _authorizationUnresolved = true;
   Future<void>? _nativeAuthorizationRefresh;
 
   bool get adsAuthorized =>
@@ -72,20 +85,38 @@ class AdsConsentCoordinator extends ChangeNotifier {
       _adsAuthorized &&
       !_nativeConsentFormActive &&
       !_authorizationRecheckPending;
+  bool get canRecoverAds =>
+      !_disposed &&
+      !_nativeConsentFormActive &&
+      !_authorizationRecheckPending &&
+      (_adsAuthorized || _authorizationUnresolved);
   bool get privacyOptionsAvailable => _privacyOptionsAvailable;
   bool get hasCompletedReadiness => _hasCompletedReadiness;
 
-  Future<bool> start() {
+  Future<bool> start() => _startReadiness(recovering: false);
+
+  Future<bool> recover() => _startReadiness(recovering: true);
+
+  Future<bool> _startReadiness({required bool recovering}) {
     if (_disposed) return Future<bool>.value(false);
-    return _startOperation ??= _start().whenComplete(() {
+    return _startOperation ??= _start(recovering: recovering).whenComplete(() {
       _hasCompletedReadiness = true;
       _startOperation = null;
     });
   }
 
-  Future<bool> _start() async {
+  Future<bool> _start({required bool recovering}) async {
+    var consentRefreshSucceeded = false;
     try {
-      await _platform.refreshConsentAndShowRequiredForm();
+      final recoverablePlatform = _platform is RecoverableConsentPlatform
+          ? _platform as RecoverableConsentPlatform
+          : null;
+      if (recovering && recoverablePlatform != null) {
+        await recoverablePlatform.refreshConsentForRecovery();
+      } else {
+        await _platform.refreshConsentAndShowRequiredForm();
+      }
+      consentRefreshSucceeded = true;
     } catch (error) {
       developer.log(
         '[UMP] consent refresh failed test_mode=${AdConfig.testMode}',
@@ -104,15 +135,31 @@ class AdsConsentCoordinator extends ChangeNotifier {
     }
 
     var mayRequestAds = false;
+    var authorizationReadSucceeded = false;
     try {
       mayRequestAds =
           await _platform.canRequestAds().timeout(const Duration(seconds: 3));
+      authorizationReadSucceeded = true;
     } catch (error) {
       developer.log(
         '[UMP] ad authorization unavailable test_mode=${AdConfig.testMode}',
       );
     }
     if (_disposed || _nativeConsentFormActive) return false;
+    ConsentStatus? consentStatus;
+    var consentStatusReadSucceeded = _consentStatusPlatform == null;
+    try {
+      consentStatus = await _consentStatusPlatform
+          ?.consentStatus()
+          .timeout(const Duration(seconds: 3));
+      consentStatusReadSucceeded = _consentStatusPlatform != null;
+    } catch (error) {
+      consentStatus = null;
+    }
+    _authorizationUnresolved = !authorizationReadSucceeded ||
+        (!consentRefreshSucceeded && !mayRequestAds) ||
+        (!mayRequestAds && consentStatus == ConsentStatus.unknown) ||
+        (!mayRequestAds && !consentStatusReadSucceeded);
     if (!mayRequestAds) {
       _setAdsAuthorized(false);
       return false;
@@ -147,8 +194,10 @@ class AdsConsentCoordinator extends ChangeNotifier {
     }
 
     var mayRequestAds = false;
+    var authorizationReadSucceeded = false;
     try {
       mayRequestAds = await _platform.canRequestAds();
+      authorizationReadSucceeded = true;
     } catch (error) {
       developer.log(
         '[UMP] ad authorization refresh failed test_mode=${AdConfig.testMode}',
@@ -157,6 +206,7 @@ class AdsConsentCoordinator extends ChangeNotifier {
     // Do not reinitialize the SDK after privacy choices change. Revocation
     // immediately disposes preloaded ads and prevents future requests.
     if (_disposed || _nativeConsentFormActive) return;
+    _authorizationUnresolved = !authorizationReadSucceeded;
     if (mayRequestAds) {
       try {
         _setAdsAuthorized(true);
@@ -185,16 +235,19 @@ class AdsConsentCoordinator extends ChangeNotifier {
 
   Future<void> _refreshAuthorizationAfterNativeOperation() async {
     var mayRequestAds = false;
+    var authorizationReadSucceeded = false;
     try {
       mayRequestAds = await _platform.canRequestAds().timeout(
             const Duration(seconds: 3),
           );
+      authorizationReadSucceeded = true;
     } catch (error) {
       developer.log(
         '[UMP] authorization refresh after native form failed test_mode=${AdConfig.testMode}',
       );
     }
     if (!_disposed && !_nativeConsentFormActive) {
+      _authorizationUnresolved = !authorizationReadSucceeded;
       if (!mayRequestAds) {
         _setAdsAuthorized(false);
       } else {
@@ -272,6 +325,7 @@ typedef PrivacyConsentFormPresenter = void Function(
 );
 
 typedef ConsentAuthorizationReader = Future<bool> Function();
+typedef ConsentStatusReader = Future<ConsentStatus> Function();
 typedef PrivacyOptionsRequirementReader = Future<bool> Function();
 typedef AdsSdkInitializer = Future<void> Function();
 
@@ -285,12 +339,17 @@ Future<void> _initializeGoogleAdsSdk() async {
 }
 
 class GoogleConsentPlatform
-    implements AdsConsentPlatform, NativeConsentOperationAwarePlatform {
+    implements
+        AdsConsentPlatform,
+        NativeConsentOperationAwarePlatform,
+        ConsentStatusAwarePlatform,
+        RecoverableConsentPlatform {
   GoogleConsentPlatform({
     ConsentInfoUpdateRequest? requestConsentInfoUpdate,
     RequiredConsentFormPresenter? showRequiredConsentForm,
     PrivacyConsentFormPresenter? showPrivacyOptionsForm,
     ConsentAuthorizationReader? readCanRequestAds,
+    ConsentStatusReader? readConsentStatus,
     PrivacyOptionsRequirementReader? readPrivacyOptionsRequired,
     AdsSdkInitializer? initializeAds,
     this.consentUpdateTimeout = const Duration(seconds: 8),
@@ -312,12 +371,15 @@ class GoogleConsentPlatform
                 await ConsentInformation.instance
                     .getPrivacyOptionsRequirementStatus() ==
                 PrivacyOptionsRequirementStatus.required),
+        _readConsentStatus = readConsentStatus ??
+            (() => ConsentInformation.instance.getConsentStatus()),
         _initializeAds = initializeAds ?? _initializeGoogleAdsSdk;
 
   final ConsentInfoUpdateRequest _requestConsentInfoUpdate;
   final RequiredConsentFormPresenter _showRequiredConsentForm;
   final PrivacyConsentFormPresenter _showPrivacyOptionsForm;
   final ConsentAuthorizationReader _readCanRequestAds;
+  final ConsentStatusReader _readConsentStatus;
   final PrivacyOptionsRequirementReader _readPrivacyOptionsRequired;
   final AdsSdkInitializer _initializeAds;
   final Duration consentUpdateTimeout;
@@ -326,6 +388,7 @@ class GoogleConsentPlatform
   Future<void>? _privacyOptionsOperation;
   VoidCallback? _nativeConsentStateChangedCallback;
   bool _nativeFormActive = false;
+  bool _requiredConsentFormAttempted = false;
   bool _disposed = false;
 
   @override
@@ -352,6 +415,10 @@ class GoogleConsentPlatform
     await operation.timeout(consentUpdateTimeout);
   }
 
+  @override
+  Future<void> refreshConsentForRecovery() =>
+      refreshConsentAndShowRequiredForm();
+
   Future<void> _runConsentRefreshAndForm() {
     final update = Completer<void>();
     var updateCallbackReceived = false;
@@ -365,11 +432,7 @@ class GoogleConsentPlatform
             update.completeError(StateError('Consent platform disposed'));
             return;
           }
-          _presentNativeForm(
-            _showRequiredConsentForm,
-            update,
-            '[UMP] consent form failed',
-          );
+          unawaited(_handleConsentInfoUpdate(update));
         },
         (error) {
           if (updateCallbackReceived || update.isCompleted) return;
@@ -388,12 +451,43 @@ class GoogleConsentPlatform
     return update.future;
   }
 
+  Future<void> _handleConsentInfoUpdate(Completer<void> update) async {
+    if (update.isCompleted) return;
+    ConsentStatus status;
+    try {
+      status = await _readConsentStatus();
+    } catch (error) {
+      status = ConsentStatus.unknown;
+    }
+    if (_disposed) {
+      if (!update.isCompleted) {
+        update.completeError(StateError('Consent platform disposed'));
+      }
+      return;
+    }
+    final shouldPresentForm =
+        status == ConsentStatus.required || status == ConsentStatus.unknown;
+    if (!shouldPresentForm || _requiredConsentFormAttempted) {
+      if (!update.isCompleted) update.complete();
+      return;
+    }
+    _requiredConsentFormAttempted = true;
+    _presentNativeForm(
+      _showRequiredConsentForm,
+      update,
+      '[UMP] consent form failed',
+    );
+  }
+
   @override
   Future<bool> canRequestAds() async {
     if (_disposed || nativeConsentFormActive) return false;
     final allowed = await _readCanRequestAds();
     return !_disposed && !nativeConsentFormActive && allowed;
   }
+
+  @override
+  Future<ConsentStatus> consentStatus() => _readConsentStatus();
 
   @override
   Future<bool> privacyOptionsRequired() => _readPrivacyOptionsRequired();
