@@ -29,7 +29,7 @@ void main() {
     expect(modern, contains('path="FlutterSharedPreferences.xml"'));
   });
 
-  test('native launch uses the final icon and Solar Transition palette', () {
+  test('native launch uses approved splash art and Solar Precision colors', () {
     final pubspec = File('pubspec.yaml').readAsStringSync();
     final adaptiveIcon =
         File('android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml')
@@ -45,11 +45,19 @@ void main() {
     final notificationService =
         File('lib/data/services/notification_service.dart').readAsStringSync();
 
-    expect(pubspec, contains('color: "#0E1721"'));
-    expect(pubspec, contains('image: assets/images/icon.png'));
+    expect(pubspec, contains('color: "#F3F5F9"'));
+    expect(pubspec, contains('color_dark: "#0E1721"'));
+    expect(pubspec, contains('image: assets/splash/salat-splash-light.png'));
+    expect(pubspec, contains('image_dark: assets/splash/salat-splash-dark.png'));
+    expect(pubspec, contains('assets/splash/android12-splash-light.png'));
+    expect(pubspec, contains('assets/splash/android12-splash-dark.png'));
+    expect(pubspec, contains('image_path: "assets/images/icon.png"'));
+
     expect(androidSplash, contains('@drawable/splash'));
     expect(iosSplash, contains('image="LaunchImage"'));
-    expect(iosSplash, contains('red="0.0549" green="0.0902"'));
+    expect(iosSplash, contains('contentMode="scaleAspectFit"'));
+    expect(iosSplash, contains('constant="104"'));
+    expect(iosSplash, contains('red="0.95294118" green="0.96078431"'));
     expect(adaptiveIcon, contains('<monochrome'));
     expect(monochrome, contains('android:pathData'));
     expect(

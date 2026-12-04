@@ -61,13 +61,20 @@ dev_dependencies:
   flutter_launcher_icons: ^0.14.4
 
 flutter_native_splash:
-  color: "#0E1721"
-  image: assets/images/icon.png
+  color: "#F3F5F9"
+  color_dark: "#0E1721"
+  image: assets/splash/salat-splash-light.png
+  image_dark: assets/splash/salat-splash-dark.png
   android: true
   ios: true
+  web: false
+  android_gravity: center
+  ios_content_mode: scaleAspectFit
   android_12:
-    color: "#0E1721"
-    image: assets/images/icon.png
+    color: "#F3F5F9"
+    color_dark: "#0E1721"
+    image: assets/splash/android12-splash-light.png
+    image_dark: assets/splash/android12-splash-dark.png
 
 flutter_launcher_icons:
   android: true
