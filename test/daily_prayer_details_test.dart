@@ -473,6 +473,10 @@ void main() {
     expect(find.byType(DailyPrayerDetailsPage), findsNothing);
     expect(find.byType(SolarHomeScreen), findsOneWidget);
     expect(tester.takeException(), isNull);
+
+    // This test supplies the provider's manager, so it owns its disposal.
+    // Dispose before the widget-test binding checks for pending fake timers.
+    manager.dispose();
   });
 }
 

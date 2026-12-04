@@ -92,8 +92,7 @@ class InterstitialAdManager with WidgetsBindingObserver {
   void _authorizationChanged() {
     _loadGeneration++;
     if (!_adsAuthorized) {
-      _readinessRetryTimer?.cancel();
-      _readinessRetryTimer = null;
+      _cancelReadinessRetry();
       _readinessRetryCount = 0;
       _readyAd?.dispose();
       _readyAd = null;
@@ -102,25 +101,32 @@ class InterstitialAdManager with WidgetsBindingObserver {
       if (_started && _consentAllowsAds) _scheduleReadinessRetry();
       return;
     }
-    _readinessRetryTimer?.cancel();
-    _readinessRetryTimer = null;
+    _cancelReadinessRetry();
     _readinessRetryCount = 0;
     _sdkReady = true;
     if (_started) unawaited(_preload());
   }
 
   Future<void> _recoverAuthorization() async {
+    if (_disposed) return;
+
+    bool sdkReady;
     try {
-      _sdkReady = await (_readinessCheck?.call() ??
+      sdkReady = await (_readinessCheck?.call() ??
           _readiness ??
           Future<bool>.value(false));
     } catch (error, stackTrace) {
+      if (_disposed) return;
       _sdkReady = false;
       developer.log(
         '[AdMob] sdk readiness refresh failed test_mode=${AdConfig.testMode}',
         stackTrace: stackTrace,
       );
+      if (_consentAllowsAds) _scheduleReadinessRetry();
+      return;
     }
+    if (_disposed) return;
+    _sdkReady = sdkReady;
     if (_sdkReady && _adsAuthorized && !_disposed) {
       _readinessRetryCount = 0;
       await _preload();
@@ -167,6 +173,11 @@ class InterstitialAdManager with WidgetsBindingObserver {
       _readinessRetryTimer = null;
       if (!_disposed && _consentAllowsAds) unawaited(_recoverAuthorization());
     });
+  }
+
+  void _cancelReadinessRetry() {
+    _readinessRetryTimer?.cancel();
+    _readinessRetryTimer = null;
   }
 
   Future<void> _preload() async {
@@ -258,7 +269,7 @@ class InterstitialAdManager with WidgetsBindingObserver {
     if (_disposed) return;
     _disposed = true;
     _loadGeneration++;
-    _readinessRetryTimer?.cancel();
+    _cancelReadinessRetry();
     WidgetsBinding.instance.removeObserver(this);
     _coordinator?.removeListener(_authorizationChanged);
     _readyAd?.dispose();

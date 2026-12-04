@@ -214,6 +214,79 @@ void main() {
       expect(lateAd.disposed, isTrue);
       expect(lateAd.showCount, 0);
     });
+
+    testWidgets('cancels pending readiness retries on disposal',
+        (tester) async {
+      var readinessCalls = 0;
+      final manager = InterstitialAdManager(
+        readinessCheck: () async {
+          readinessCalls++;
+          return false;
+        },
+        loader: _FakeInterstitialAdLoader(),
+        adUnitId: 'test-unit',
+      );
+
+      await manager.start();
+      expect(readinessCalls, 1);
+
+      manager.dispose();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(readinessCalls, 1);
+    });
+
+    testWidgets('keeps bounded readiness retries while manager is active',
+        (tester) async {
+      var readinessCalls = 0;
+      final manager = InterstitialAdManager(
+        readinessCheck: () async {
+          readinessCalls++;
+          return false;
+        },
+        loader: _FakeInterstitialAdLoader(),
+        adUnitId: 'test-unit',
+      );
+
+      await manager.start();
+      expect(readinessCalls, 1);
+      await tester.pump(const Duration(seconds: 1));
+      expect(readinessCalls, 2);
+      await tester.pump(const Duration(seconds: 2));
+      expect(readinessCalls, 3);
+      await tester.pump(const Duration(seconds: 4));
+      expect(readinessCalls, 4);
+      await tester.pump(const Duration(seconds: 8));
+      expect(readinessCalls, 4);
+
+      manager.dispose();
+    });
+
+    testWidgets('late retry completion after disposal schedules no retry',
+        (tester) async {
+      var readinessCalls = 0;
+      final lateReadiness = Completer<bool>();
+      final manager = InterstitialAdManager(
+        readinessCheck: () {
+          readinessCalls++;
+          if (readinessCalls == 2) return lateReadiness.future;
+          return Future<bool>.value(false);
+        },
+        loader: _FakeInterstitialAdLoader(),
+        adUnitId: 'test-unit',
+      );
+
+      await manager.start();
+      await tester.pump(const Duration(seconds: 1));
+      expect(readinessCalls, 2);
+
+      manager.dispose();
+      lateReadiness.complete(false);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 2));
+
+      expect(readinessCalls, 2);
+    });
   });
 }
 
