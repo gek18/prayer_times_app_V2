@@ -371,7 +371,7 @@ void main() {
     tester.platformDispatcher.clearAllTestValues();
   });
   testWidgets(
-      'Settings selection acknowledgement failure retry draft and route preservation',
+      'Settings selection acknowledgement failure retry and route preservation',
       (tester) async {
     final store = _AppearanceStore('dark');
     final c = await _openProduction(tester, store);
@@ -397,8 +397,9 @@ void main() {
     expect(c.preference, AppearancePreference.dark);
     expect(
         tester
-            .widget<ListTile>(find.byKey(const ValueKey('appearance-system')))
-            .enabled,
+            .getSemantics(find.byKey(const ValueKey('appearance-system')))
+            .getSemanticsData()
+            .hasAction(SemanticsAction.tap),
         isFalse);
     gate.complete(false);
     await _pump(tester);
@@ -418,7 +419,7 @@ void main() {
     tester.view.physicalSize = const Size(390, 844);
     await _pump(tester);
     await _tap(tester, 'appearance-light');
-    await _tap(tester, 'appearance-close');
+    await _tap(tester, 'location-back');
     await _captureAppearance(tester, 'entry-light');
     expect(tester.state(find.byType(AppSettingsPage)), same(state));
     await _tap(tester, 'settings-offsets');
@@ -484,6 +485,126 @@ void main() {
         await _tap(tester, 'appearance-close');
       }
     }
+    semantics.dispose();
+    tester.platformDispatcher.clearAllTestValues();
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+  });
+  testWidgets(
+      'production appearance page has a centered three-choice layout and back-only header',
+      (tester) async {
+    final semantics = tester.ensureSemantics();
+    final controller = await _openProduction(tester, _AppearanceStore('dark'));
+    final l = AppLocalizations.of(tester.element(find.byType(HomePage)));
+    await _tap(tester, 'action-open-settings');
+
+    for (final (size, scale) in [
+      (const Size(320, 568), 1.0),
+      (const Size(390, 844), 1.0),
+      (const Size(834, 1194), 1.0),
+      (const Size(844, 390), 1.0),
+      (const Size(320, 568), 2.0),
+      (const Size(390, 844), 2.0),
+      (const Size(844, 390), 2.0),
+    ]) {
+      tester.view.physicalSize = size;
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+      await _tap(tester, 'settings-appearance');
+
+      expect(find.text(l.appearanceTitle), findsOneWidget);
+      expect(find.text(l.appearanceIndependent), findsNothing);
+      expect(find.byKey(const ValueKey('appearance-close')), findsNothing);
+      expect(find.byKey(const ValueKey('location-back')), findsOneWidget);
+
+      final cards = [
+        for (final key in [
+          'appearance-dark',
+          'appearance-light',
+          'appearance-system',
+        ])
+          find.byKey(ValueKey(key)),
+      ];
+      final rects = cards.map(tester.getRect).toList();
+      final contentArea =
+          tester.getRect(find.byKey(const ValueKey('appearance-content-area')));
+      final cardGroup = rects
+          .skip(1)
+          .fold(rects.first, (group, rect) => group.expandToInclude(rect));
+      expect(cardGroup.center.dx, closeTo(contentArea.center.dx, 0.1));
+      expect(cardGroup.center.dy, closeTo(contentArea.center.dy, 0.1));
+      expect(rects[0].width, closeTo(rects[1].width, 0.01));
+      expect(rects[1].width, closeTo(rects[2].width, 0.01));
+      final wrappedForScale = scale == 2 && size.width < 700;
+      if (!wrappedForScale) {
+        expect(rects[0].top, closeTo(rects[1].top, 0.01));
+        expect(rects[1].top, closeTo(rects[2].top, 0.01));
+        expect(rects[0].height, closeTo(rects[1].height, 0.01));
+        expect(rects[1].height, closeTo(rects[2].height, 0.01));
+        expect(rects[0].height, greaterThanOrEqualTo(150));
+      } else {
+        expect(rects[0].top, lessThan(rects[1].top));
+        expect(rects[1].top, lessThan(rects[2].top));
+        for (final rect in rects) {
+          expect(rect.center.dx, closeTo(size.width / 2, 0.01));
+        }
+      }
+      if (size.width == 390 && scale == 1) {
+        for (final brightness in Brightness.values) {
+          tester.platformDispatcher.platformBrightnessTestValue = brightness;
+          await _pump(tester);
+          final preview = tester.widget<DecoratedBox>(
+            find.byKey(const ValueKey('appearance-preview-system')),
+          );
+          expect(
+            (preview.decoration as BoxDecoration).color,
+            brightness == Brightness.light
+                ? SalatPalette.light.background
+                : SalatPalette.dark.background,
+          );
+        }
+        tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+        await _pump(tester);
+      }
+      if (scale == 2 && size.width == 320) {
+        final scrollable = find.descendant(
+          of: find.byType(AppearanceSettingsPage),
+          matching: find.byType(Scrollable),
+        );
+        expect(
+          tester
+              .state<ScrollableState>(scrollable.first)
+              .position
+              .maxScrollExtent,
+          greaterThan(0),
+        );
+      }
+      expect(tester.takeException(), isNull, reason: '$size x$scale');
+
+      final name = switch ((size.width, size.height, scale)) {
+        (320, 568, 1) => 'appearance-dark-320',
+        (390, 844, 1) => 'appearance-dark-390x844',
+        (834, 1194, 1) => 'appearance-tablet',
+        (844, 390, 1) => 'appearance-landscape',
+        (320, 568, 2) => 'appearance-320-200pct',
+        (390, 844, 2) => 'appearance-390-200pct',
+        _ => 'appearance-landscape-200pct',
+      };
+      await _captureAppearance(tester, name);
+
+      await _tap(tester, 'location-back');
+      expect(find.byType(AppSettingsPage), findsOneWidget);
+    }
+
+    await controller.select(AppearancePreference.light);
+    await _pump(tester);
+    tester.view.physicalSize = const Size(390, 844);
+    tester.platformDispatcher.textScaleFactorTestValue = 1;
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    await _tap(tester, 'settings-appearance');
+    await _captureAppearance(tester, 'appearance-light-390x844');
+    await _tap(tester, 'location-back');
+
     semantics.dispose();
     tester.platformDispatcher.clearAllTestValues();
     await tester.pumpWidget(const SizedBox.shrink());
@@ -585,7 +706,7 @@ void main() {
     final gate = Completer<bool>();
     store.gate = gate;
     await _tap(tester, 'appearance-light');
-    await _tap(tester, 'appearance-close');
+    await _tap(tester, 'location-back');
     Navigator.of(tester.element(find.byType(AppSettingsPage))).pop();
     await _pump(tester);
     gate.complete(true);
