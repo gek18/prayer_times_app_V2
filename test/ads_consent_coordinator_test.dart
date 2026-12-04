@@ -81,6 +81,324 @@ void main() {
       expect(coordinator.adsAuthorized, isFalse);
       expect(platform.initializeCount, 1);
     });
+
+    test('retries a transient SDK initialization failure', () async {
+      final platform = _ConsentPlatform()..throwOnInitialize = true;
+      final coordinator = AdsConsentCoordinator(platform: platform);
+      addTearDown(coordinator.dispose);
+
+      expect(await coordinator.start(), isFalse);
+      expect(coordinator.consentAllowsAds, isTrue);
+      expect(coordinator.adsAuthorized, isFalse);
+
+      platform.throwOnInitialize = false;
+      expect(await coordinator.start(), isTrue);
+      expect(platform.refreshCount, 2);
+      expect(platform.initializeCount, 2);
+    });
+
+    test('coalesces overlapping initialization attempts', () async {
+      final platform = _ConsentPlatform();
+      final coordinator = AdsConsentCoordinator(platform: platform);
+      addTearDown(coordinator.dispose);
+      platform.initializeGate = Completer<void>();
+
+      final first = coordinator.start();
+      final second = coordinator.start();
+      await Future<void>.delayed(Duration.zero);
+      expect(platform.refreshCount, 1);
+      expect(platform.initializeCount, 1);
+
+      platform.initializeGate!.complete();
+      expect(await first, isTrue);
+      expect(await second, isTrue);
+      expect(platform.initializeCount, 1);
+    });
+
+    test('does not duplicate initialization while a timed out call is pending',
+        () async {
+      final platform = _ConsentPlatform()..initializeGate = Completer<void>();
+      final coordinator = AdsConsentCoordinator(
+        platform: platform,
+        sdkInitializationTimeout: const Duration(milliseconds: 10),
+      );
+      addTearDown(coordinator.dispose);
+
+      expect(await coordinator.start(), isFalse);
+      final retry = coordinator.start();
+      await Future<void>.delayed(Duration.zero);
+      expect(platform.initializeCount, 1);
+
+      platform.initializeGate!.complete();
+      expect(await retry, isTrue);
+      expect(platform.initializeCount, 1);
+    });
+
+    test('does not authorize after disposal during an async start', () async {
+      final platform = _ConsentPlatform()..refreshGate = Completer<void>();
+      final coordinator = AdsConsentCoordinator(platform: platform);
+      final pendingStart = coordinator.start();
+      await Future<void>.delayed(Duration.zero);
+      coordinator.dispose();
+      platform.refreshGate!.complete();
+
+      expect(await pendingStart, isFalse);
+      expect(coordinator.adsAuthorized, isFalse);
+      expect(platform.initializeCount, 0);
+    });
+
+    test(
+        'safely serializes a consent update callback that arrives after timeout',
+        () async {
+      void Function()? lateSuccess;
+      void Function()? finishForm;
+      var formCount = 0;
+      final platform = GoogleConsentPlatform(
+        requestConsentInfoUpdate: (parameters, onSuccess, onFailure) {
+          lateSuccess = onSuccess;
+        },
+        showRequiredConsentForm: (onComplete) {
+          formCount++;
+          finishForm = () => onComplete(null);
+        },
+        consentUpdateTimeout: const Duration(milliseconds: 10),
+      );
+
+      await expectLater(
+        platform.refreshConsentAndShowRequiredForm(),
+        throwsA(isA<TimeoutException>()),
+      );
+      lateSuccess!();
+
+      expect(formCount, 1);
+      expect(platform.nativeConsentFormActive, isTrue);
+      finishForm!();
+      await Future<void>.delayed(Duration.zero);
+      expect(platform.nativeConsentFormActive, isFalse);
+    });
+
+    test('ignores a consent form callback that arrives after timeout',
+        () async {
+      var formCount = 0;
+      final platform = GoogleConsentPlatform(
+        requestConsentInfoUpdate: (parameters, onSuccess, onFailure) =>
+            onSuccess(),
+        showRequiredConsentForm: (onComplete) {
+          Timer(const Duration(milliseconds: 20), () {
+            formCount++;
+            onComplete(null);
+          });
+        },
+        consentUpdateTimeout: const Duration(milliseconds: 10),
+      );
+
+      await expectLater(
+        platform.refreshConsentAndShowRequiredForm(),
+        throwsA(isA<TimeoutException>()),
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 15));
+
+      expect(formCount, 1);
+    });
+
+    test('timeout retains native form ownership and retry joins the operation',
+        () async {
+      void Function()? onUpdateSuccess;
+      void Function()? finishForm;
+      var updateCount = 0;
+      var formCount = 0;
+      final platform = GoogleConsentPlatform(
+        requestConsentInfoUpdate: (parameters, onSuccess, onFailure) {
+          updateCount++;
+          onUpdateSuccess = onSuccess;
+        },
+        showRequiredConsentForm: (onComplete) {
+          formCount++;
+          finishForm = () => onComplete(null);
+        },
+        readCanRequestAds: () async => true,
+        readPrivacyOptionsRequired: () async => false,
+        initializeAds: () async {},
+        consentUpdateTimeout: const Duration(milliseconds: 10),
+      );
+
+      final initial = platform.refreshConsentAndShowRequiredForm();
+      onUpdateSuccess!();
+      await expectLater(initial, throwsA(isA<TimeoutException>()));
+      expect(platform.nativeConsentFormActive, isTrue);
+      expect(await platform.canRequestAds(), isFalse);
+
+      await expectLater(
+        platform.refreshConsentAndShowRequiredForm(),
+        throwsA(isA<TimeoutException>()),
+      );
+      expect(updateCount, 1);
+      expect(formCount, 1);
+
+      finishForm!();
+      await Future<void>.delayed(Duration.zero);
+      expect(platform.nativeConsentFormActive, isFalse);
+    });
+
+    test('privacy options wait for active consent form ownership', () async {
+      void Function()? onUpdateSuccess;
+      void Function()? finishConsentForm;
+      void Function()? finishPrivacyForm;
+      final privacyFormStarted = Completer<void>();
+      var activeForms = 0;
+      var maximumConcurrentForms = 0;
+      var privacyFormCount = 0;
+      final platform = GoogleConsentPlatform(
+        requestConsentInfoUpdate: (parameters, onSuccess, onFailure) {
+          onUpdateSuccess = onSuccess;
+        },
+        showRequiredConsentForm: (onComplete) {
+          activeForms++;
+          if (activeForms > maximumConcurrentForms) {
+            maximumConcurrentForms = activeForms;
+          }
+          finishConsentForm = () {
+            activeForms--;
+            onComplete(null);
+          };
+        },
+        showPrivacyOptionsForm: (onComplete) {
+          privacyFormCount++;
+          activeForms++;
+          if (activeForms > maximumConcurrentForms) {
+            maximumConcurrentForms = activeForms;
+          }
+          privacyFormStarted.complete();
+          finishPrivacyForm = () {
+            activeForms--;
+            onComplete(null);
+          };
+        },
+        readCanRequestAds: () async => true,
+        readPrivacyOptionsRequired: () async => true,
+        initializeAds: () async {},
+        consentUpdateTimeout: const Duration(milliseconds: 10),
+      );
+
+      final consentRefresh = platform.refreshConsentAndShowRequiredForm();
+      onUpdateSuccess!();
+      await expectLater(consentRefresh, throwsA(isA<TimeoutException>()));
+      expect(await platform.canRequestAds(), isFalse);
+      expect(privacyFormCount, 0);
+
+      final privacyRequest = platform.showPrivacyOptions();
+      await expectLater(privacyRequest, throwsA(isA<TimeoutException>()));
+      expect(privacyFormCount, 0);
+      expect(platform.nativeConsentFormActive, isTrue);
+
+      finishConsentForm!();
+      await privacyFormStarted.future;
+      expect(privacyFormCount, 1);
+      expect(maximumConcurrentForms, 1);
+      expect(await platform.canRequestAds(), isFalse);
+
+      finishPrivacyForm!();
+      await Future<void>.delayed(Duration.zero);
+      expect(platform.nativeConsentFormActive, isFalse);
+      expect(maximumConcurrentForms, 1);
+    });
+
+    test('disposal keeps native ownership and drops queued privacy form',
+        () async {
+      void Function()? onUpdateSuccess;
+      void Function()? finishConsentForm;
+      var privacyFormCount = 0;
+      final platform = GoogleConsentPlatform(
+        requestConsentInfoUpdate: (parameters, onSuccess, onFailure) {
+          onUpdateSuccess = onSuccess;
+        },
+        showRequiredConsentForm: (onComplete) {
+          finishConsentForm = () => onComplete(null);
+        },
+        showPrivacyOptionsForm: (onComplete) => privacyFormCount++,
+        readCanRequestAds: () async => true,
+        readPrivacyOptionsRequired: () async => true,
+        initializeAds: () async {},
+        consentUpdateTimeout: const Duration(milliseconds: 10),
+      );
+
+      final refresh = platform.refreshConsentAndShowRequiredForm();
+      onUpdateSuccess!();
+      await expectLater(refresh, throwsA(isA<TimeoutException>()));
+      final queuedPrivacy = platform.showPrivacyOptions();
+      platform.dispose();
+      finishConsentForm!();
+      await queuedPrivacy;
+      await Future<void>.delayed(Duration.zero);
+
+      expect(privacyFormCount, 0);
+      expect(platform.nativeConsentFormActive, isFalse);
+    });
+
+    test(
+        'refreshes authorization after late form completion without duplicates',
+        () async {
+      void Function()? onUpdateSuccess;
+      void Function()? finishForm;
+      var updateCount = 0;
+      var formCount = 0;
+      var initializationCount = 0;
+      var allowed = true;
+      var deferAuthorization = false;
+      final authorizationGate = Completer<bool>();
+      final platform = GoogleConsentPlatform(
+        requestConsentInfoUpdate: (parameters, onSuccess, onFailure) {
+          updateCount++;
+          onUpdateSuccess = onSuccess;
+        },
+        showRequiredConsentForm: (onComplete) {
+          formCount++;
+          finishForm = () => onComplete(null);
+        },
+        readCanRequestAds: () async {
+          if (deferAuthorization) return authorizationGate.future;
+          return allowed;
+        },
+        readPrivacyOptionsRequired: () async => false,
+        initializeAds: () async => initializationCount++,
+        consentUpdateTimeout: const Duration(milliseconds: 10),
+      );
+      final coordinator = AdsConsentCoordinator(
+        platform: platform,
+        sdkInitializationTimeout: const Duration(milliseconds: 100),
+      );
+      addTearDown(coordinator.dispose);
+      final authorized = Completer<void>();
+      coordinator.addListener(() {
+        if (coordinator.adsAuthorized && !authorized.isCompleted) {
+          authorized.complete();
+        }
+      });
+
+      final initialStart = coordinator.start();
+      onUpdateSuccess!();
+      expect(await initialStart, isFalse);
+      expect(platform.nativeConsentFormActive, isTrue);
+      expect(await platform.canRequestAds(), isFalse);
+      expect(coordinator.adsAuthorized, isFalse);
+      expect(initializationCount, 0);
+
+      expect(await coordinator.start(), isFalse);
+      expect(updateCount, 1);
+      expect(formCount, 1);
+
+      allowed = true;
+      deferAuthorization = true;
+      finishForm!();
+      await Future<void>.delayed(Duration.zero);
+      expect(coordinator.adsAuthorized, isFalse);
+      authorizationGate.complete(true);
+      await authorized.future.timeout(const Duration(seconds: 1));
+      expect(coordinator.adsAuthorized, isTrue);
+      expect(initializationCount, 1);
+      expect(updateCount, 1);
+      expect(formCount, 1);
+    });
   });
 }
 
@@ -94,6 +412,7 @@ class _ConsentPlatform implements AdsConsentPlatform {
   int optionsCount = 0;
   Completer<void>? refreshGate;
   Completer<void>? optionsGate;
+  Completer<void>? initializeGate;
 
   @override
   Future<bool> canRequestAds() async => mayRequestAds;
@@ -101,6 +420,7 @@ class _ConsentPlatform implements AdsConsentPlatform {
   @override
   Future<void> initializeAds() async {
     initializeCount++;
+    await initializeGate?.future;
     if (throwOnInitialize) throw StateError('SDK initialization failed');
   }
 

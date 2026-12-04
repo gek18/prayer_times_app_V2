@@ -8,14 +8,28 @@ import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:prayer_times_app/core/config/ad_config.dart';
 import 'package:prayer_times_app/core/services/ads_consent_coordinator.dart';
 
-final mobileAdsReadinessProvider = FutureProvider<bool>(
-  (ref) => ref.read(adsConsentCoordinatorProvider).start(),
-);
+final mobileAdsReadinessProvider = FutureProvider<bool>((ref) {
+  final coordinator = ref.read(adsConsentCoordinatorProvider);
+  var previousReadiness = coordinator.adsAuthorized;
+  void readinessChanged() {
+    final currentReadiness = coordinator.adsAuthorized;
+    if (currentReadiness == previousReadiness) return;
+    previousReadiness = currentReadiness;
+    ref.invalidateSelf();
+  }
+
+  coordinator.addListener(readinessChanged);
+  ref.onDispose(() => coordinator.removeListener(readinessChanged));
+  if (coordinator.hasCompletedReadiness) {
+    return Future<bool>.value(coordinator.adsAuthorized);
+  }
+  return coordinator.start();
+});
 
 final interstitialAdManagerProvider = Provider<InterstitialAdManager>((ref) {
   final coordinator = ref.read(adsConsentCoordinatorProvider);
   final manager = InterstitialAdManager(
-    readiness: ref.read(mobileAdsReadinessProvider.future),
+    readinessCheck: coordinator.start,
     coordinator: coordinator,
     loader: GoogleInterstitialAdLoader(),
     adUnitId: AdConfig.interstitialUnitIdFor(AdPlacement.hisnAlMuslim),
@@ -35,12 +49,19 @@ abstract interface class InterstitialAdLoader {
 }
 
 class InterstitialAdManager with WidgetsBindingObserver {
+  static const _readinessRetryDelays = <Duration>[
+    Duration(seconds: 1),
+    Duration(seconds: 2),
+    Duration(seconds: 4),
+  ];
   InterstitialAdManager({
-    required Future<bool> readiness,
+    Future<bool>? readiness,
+    Future<bool> Function()? readinessCheck,
     AdsConsentCoordinator? coordinator,
     required InterstitialAdLoader loader,
     required String? adUnitId,
   })  : _readiness = readiness,
+        _readinessCheck = readinessCheck,
         _loader = loader,
         _adUnitId = adUnitId,
         _coordinator = coordinator {
@@ -48,7 +69,8 @@ class InterstitialAdManager with WidgetsBindingObserver {
     _coordinator?.addListener(_authorizationChanged);
   }
 
-  final Future<bool> _readiness;
+  final Future<bool>? _readiness;
+  final Future<bool> Function()? _readinessCheck;
   final InterstitialAdLoader _loader;
   final String? _adUnitId;
   final AdsConsentCoordinator? _coordinator;
@@ -61,27 +83,90 @@ class InterstitialAdManager with WidgetsBindingObserver {
   bool _handlingNavigation = false;
   bool _skipNextReadyAd = false;
   bool _disposed = false;
+  int _loadGeneration = 0;
+  int _readinessRetryCount = 0;
+  Timer? _readinessRetryTimer;
   bool get _adsAuthorized => _coordinator?.adsAuthorized ?? true;
+  bool get _consentAllowsAds => _coordinator?.consentAllowsAds ?? true;
 
   void _authorizationChanged() {
+    _loadGeneration++;
     if (!_adsAuthorized) {
+      _readinessRetryTimer?.cancel();
+      _readinessRetryTimer = null;
+      _readinessRetryCount = 0;
       _readyAd?.dispose();
       _readyAd = null;
       _activeAd?.dispose();
       _activeAd = null;
+      if (_started && _consentAllowsAds) _scheduleReadinessRetry();
       return;
     }
+    _readinessRetryTimer?.cancel();
+    _readinessRetryTimer = null;
+    _readinessRetryCount = 0;
     _sdkReady = true;
     if (_started) unawaited(_preload());
   }
 
-  Future<void> start() => _startOperation ??= _start();
+  Future<void> _recoverAuthorization() async {
+    try {
+      _sdkReady = await (_readinessCheck?.call() ??
+          _readiness ??
+          Future<bool>.value(false));
+    } catch (error, stackTrace) {
+      _sdkReady = false;
+      developer.log(
+        '[AdMob] sdk readiness refresh failed test_mode=${AdConfig.testMode}',
+        stackTrace: stackTrace,
+      );
+    }
+    if (_sdkReady && _adsAuthorized && !_disposed) {
+      _readinessRetryCount = 0;
+      await _preload();
+    } else if (_consentAllowsAds) {
+      _scheduleReadinessRetry();
+    }
+  }
+
+  Future<void> start() => _startOperation ??= _start().whenComplete(() {
+        _startOperation = null;
+      });
 
   Future<void> _start() async {
     _started = true;
-    _sdkReady = await _readiness;
-    if (!_sdkReady || !_adsAuthorized || _disposed) return;
+    try {
+      _sdkReady = await (_readinessCheck?.call() ??
+          _readiness ??
+          Future<bool>.value(false));
+    } catch (error, stackTrace) {
+      developer.log(
+        '[AdMob] sdk readiness failed test_mode=${AdConfig.testMode}',
+        stackTrace: stackTrace,
+      );
+      _sdkReady = false;
+    }
+    if (_disposed || !_adsAuthorized) return;
+    if (!_sdkReady) {
+      if (_consentAllowsAds) _scheduleReadinessRetry();
+      return;
+    }
+    _readinessRetryCount = 0;
     await _preload();
+  }
+
+  void _scheduleReadinessRetry() {
+    if (_disposed ||
+        !_consentAllowsAds ||
+        _readinessRetryCount >= _readinessRetryDelays.length ||
+        _readinessRetryTimer != null) {
+      return;
+    }
+    final delay = _readinessRetryDelays[_readinessRetryCount++];
+    _readinessRetryTimer = Timer(delay, () {
+      _readinessRetryTimer = null;
+      if (!_disposed && _consentAllowsAds) unawaited(_recoverAuthorization());
+    });
   }
 
   Future<void> _preload() async {
@@ -101,20 +186,28 @@ class InterstitialAdManager with WidgetsBindingObserver {
     }
 
     _loading = true;
+    final generation = ++_loadGeneration;
     try {
       final ad = await _loader.load(adUnitId);
-      if (_disposed || !_adsAuthorized) {
+      if (_disposed || !_adsAuthorized || generation != _loadGeneration) {
         ad?.dispose();
       } else {
         _readyAd = ad;
       }
     } catch (error, stackTrace) {
       developer.log(
-        '[AdMob] interstitial platform=${Platform.operatingSystem} load_failed: $error',
+        '[AdMob] interstitial platform=${Platform.operatingSystem} load_failed test_mode=${AdConfig.testMode}',
         stackTrace: stackTrace,
       );
     } finally {
       _loading = false;
+      if (generation != _loadGeneration &&
+          _started &&
+          !_disposed &&
+          _adsAuthorized &&
+          _readyAd == null) {
+        unawaited(_preload());
+      }
     }
   }
 
@@ -130,7 +223,7 @@ class InterstitialAdManager with WidgetsBindingObserver {
           await ad.show();
         } catch (error, stackTrace) {
           developer.log(
-            '[AdMob] interstitial platform=${Platform.operatingSystem} show_failed: $error',
+            '[AdMob] interstitial platform=${Platform.operatingSystem} show_failed test_mode=${AdConfig.testMode}',
             stackTrace: stackTrace,
           );
         } finally {
@@ -151,17 +244,21 @@ class InterstitialAdManager with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed &&
-        _started &&
-        _sdkReady &&
-        !_disposed) {
-      unawaited(_preload());
+    if (state == AppLifecycleState.resumed && _started && !_disposed) {
+      if (_sdkReady) {
+        unawaited(_preload());
+      } else if (_consentAllowsAds) {
+        _readinessRetryCount = 0;
+        unawaited(_recoverAuthorization());
+      }
     }
   }
 
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _loadGeneration++;
+    _readinessRetryTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _coordinator?.removeListener(_authorizationChanged);
     _readyAd?.dispose();
@@ -181,7 +278,7 @@ class GoogleInterstitialAdLoader implements InterstitialAdLoader {
       adLoadCallback: InterstitialAdLoadCallback(
         onAdLoaded: (ad) {
           developer.log(
-            '[AdMob] interstitial platform=${Platform.operatingSystem} loaded',
+            '[AdMob] interstitial platform=${Platform.operatingSystem} loaded test_mode=${AdConfig.testMode}',
           );
           if (completer.isCompleted) {
             ad.dispose();
@@ -191,7 +288,7 @@ class GoogleInterstitialAdLoader implements InterstitialAdLoader {
         },
         onAdFailedToLoad: (error) {
           developer.log(
-            '[AdMob] interstitial platform=${Platform.operatingSystem} load_failed code=${error.code} domain=${error.domain} message=${error.message}',
+            '[AdMob] interstitial platform=${Platform.operatingSystem} load_failed code=${error.code} domain=${error.domain} test_mode=${AdConfig.testMode}',
           );
           if (!completer.isCompleted) completer.complete(null);
         },
@@ -223,7 +320,7 @@ class _GoogleInterstitialAdHandle implements InterstitialAdHandle {
       },
       onAdFailedToShowFullScreenContent: (ad, error) {
         developer.log(
-          '[AdMob] interstitial platform=${Platform.operatingSystem} show_failed code=${error.code} domain=${error.domain} message=${error.message}',
+          '[AdMob] interstitial platform=${Platform.operatingSystem} show_failed code=${error.code} domain=${error.domain} test_mode=${AdConfig.testMode}',
         );
         finish();
       },
@@ -234,7 +331,7 @@ class _GoogleInterstitialAdHandle implements InterstitialAdHandle {
           (_) {},
           onError: (Object error, StackTrace stackTrace) {
             developer.log(
-              '[AdMob] interstitial platform=${Platform.operatingSystem} show_failed: $error',
+              '[AdMob] interstitial platform=${Platform.operatingSystem} show_failed test_mode=${AdConfig.testMode}',
               stackTrace: stackTrace,
             );
             finish();
@@ -243,7 +340,7 @@ class _GoogleInterstitialAdHandle implements InterstitialAdHandle {
       );
     } catch (error, stackTrace) {
       developer.log(
-        '[AdMob] interstitial platform=${Platform.operatingSystem} show_failed: $error',
+        '[AdMob] interstitial platform=${Platform.operatingSystem} show_failed test_mode=${AdConfig.testMode}',
         stackTrace: stackTrace,
       );
       finish();

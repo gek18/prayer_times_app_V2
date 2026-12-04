@@ -1,12 +1,41 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:prayer_times_app/core/services/ads_consent_coordinator.dart';
 import 'package:prayer_times_app/core/services/interstitial_ad_manager.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('InterstitialAdManager', () {
+    test('readiness provider refreshes when authorization changes', () async {
+      final consentPlatform = _TestConsentPlatform()..mayRequestAds = false;
+      final coordinator = AdsConsentCoordinator(platform: consentPlatform);
+      final container = ProviderContainer(
+        overrides: [
+          adsConsentCoordinatorProvider.overrideWith((ref) => coordinator),
+        ],
+      );
+      addTearDown(coordinator.dispose);
+      addTearDown(container.dispose);
+      final subscription = container.listen(
+        mobileAdsReadinessProvider,
+        (previous, next) {},
+        fireImmediately: true,
+      );
+      addTearDown(subscription.close);
+
+      expect(await container.read(mobileAdsReadinessProvider.future), isFalse);
+      consentPlatform.mayRequestAds = true;
+      expect(await coordinator.start(), isTrue);
+      expect(await container.read(mobileAdsReadinessProvider.future), isTrue);
+
+      consentPlatform.mayRequestAds = false;
+      await coordinator.showPrivacyOptions();
+      expect(await container.read(mobileAdsReadinessProvider.future), isFalse);
+    });
+
     test('waits for SDK readiness and coalesces startup and load requests',
         () async {
       final readiness = Completer<bool>();
@@ -114,7 +143,97 @@ void main() {
       secondAd.finishShowing();
       await thirdNavigation;
     });
+
+    test('disposes a load that completes after consent revocation', () async {
+      final consentPlatform = _TestConsentPlatform();
+      final coordinator = AdsConsentCoordinator(platform: consentPlatform);
+      await coordinator.start();
+      final loader = _FakeInterstitialAdLoader(deferLoad: true);
+      final manager = InterstitialAdManager(
+        readinessCheck: coordinator.start,
+        coordinator: coordinator,
+        loader: loader,
+        adUnitId: 'test-unit',
+      );
+      addTearDown(manager.dispose);
+
+      final pendingStart = manager.start();
+      await Future<void>.delayed(Duration.zero);
+      consentPlatform.mayRequestAds = false;
+      await coordinator.showPrivacyOptions();
+      final lateAd = _FakeInterstitialAdHandle();
+      loader.loadCompleter!.complete(lateAd);
+      await pendingStart;
+
+      expect(lateAd.disposed, isTrue);
+      expect(lateAd.showCount, 0);
+      coordinator.dispose();
+    });
+
+    test('does not duplicate an in-flight load across consent changes',
+        () async {
+      final consentPlatform = _TestConsentPlatform();
+      final coordinator = AdsConsentCoordinator(platform: consentPlatform);
+      await coordinator.start();
+      final loader = _FakeInterstitialAdLoader(deferLoad: true);
+      final manager = InterstitialAdManager(
+        readinessCheck: coordinator.start,
+        coordinator: coordinator,
+        loader: loader,
+        adUnitId: 'test-unit',
+      );
+      addTearDown(manager.dispose);
+      final pendingStart = manager.start();
+      await Future<void>.delayed(Duration.zero);
+
+      consentPlatform.mayRequestAds = false;
+      await coordinator.showPrivacyOptions();
+      consentPlatform.mayRequestAds = true;
+      await coordinator.start();
+      expect(loader.loadCount, 1);
+
+      loader.deferLoad = false;
+      loader.loadCompleter!.complete(_FakeInterstitialAdHandle());
+      await pendingStart;
+      await Future<void>.delayed(Duration.zero);
+
+      expect(loader.loadCount, 2);
+      coordinator.dispose();
+    });
+
+    test('disposes a load that completes after manager disposal', () async {
+      final loader = _FakeInterstitialAdLoader(deferLoad: true);
+      final manager = _manager(loader);
+      final pendingStart = manager.start();
+      await Future<void>.delayed(Duration.zero);
+      manager.dispose();
+      final lateAd = _FakeInterstitialAdHandle();
+      loader.loadCompleter!.complete(lateAd);
+      await pendingStart;
+
+      expect(lateAd.disposed, isTrue);
+      expect(lateAd.showCount, 0);
+    });
   });
+}
+
+class _TestConsentPlatform implements AdsConsentPlatform {
+  bool mayRequestAds = true;
+
+  @override
+  Future<bool> canRequestAds() async => mayRequestAds;
+
+  @override
+  Future<void> initializeAds() async {}
+
+  @override
+  Future<bool> privacyOptionsRequired() async => true;
+
+  @override
+  Future<void> refreshConsentAndShowRequiredForm() async {}
+
+  @override
+  Future<void> showPrivacyOptions() async {}
 }
 
 InterstitialAdManager _manager(_FakeInterstitialAdLoader loader) {
@@ -129,7 +248,7 @@ class _FakeInterstitialAdLoader implements InterstitialAdLoader {
   _FakeInterstitialAdLoader({this.returnAd = true, this.deferLoad = false});
 
   final bool returnAd;
-  final bool deferLoad;
+  bool deferLoad;
   final handles = <_FakeInterstitialAdHandle>[];
   Completer<InterstitialAdHandle?>? loadCompleter;
   int loadCount = 0;
