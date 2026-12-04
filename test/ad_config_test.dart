@@ -1,3 +1,4 @@
+import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prayer_times_app/core/config/ad_config.dart';
 
@@ -15,6 +16,21 @@ void main() {
 
     test('every configured ad request is explicitly non-personalized', () {
       expect(AdConfig.request.nonPersonalizedAds, isTrue);
+    });
+
+    test('global ad content rating stays at G without child targeting', () {
+      expect(
+        AdConfig.requestConfiguration.maxAdContentRating,
+        MaxAdContentRating.g,
+      );
+      expect(
+        AdConfig.requestConfiguration.tagForChildDirectedTreatment,
+        isNull,
+      );
+      expect(
+        AdConfig.requestConfiguration.tagForUnderAgeOfConsent,
+        isNull,
+      );
     });
 
     test('advertising formats are limited to the approved placements', () {

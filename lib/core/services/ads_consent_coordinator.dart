@@ -3,6 +3,7 @@ import 'dart:developer' as developer;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter/services.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:prayer_times_app/core/config/ad_config.dart';
 
@@ -22,6 +23,14 @@ abstract interface class AdsConsentPlatform {
   Future<void> showPrivacyOptions();
 
   Future<void> initializeAds();
+}
+
+abstract interface class PreConsentAdsPrivacyConfigurator {
+  Future<void> configurePrivacyBeforeConsent();
+}
+
+class AdsPrivacyConfigurationFailure implements Exception {
+  const AdsPrivacyConfigurationFailure();
 }
 
 abstract interface class NativeConsentOperationAwarePlatform {
@@ -45,7 +54,9 @@ class AdsConsentCoordinator extends ChangeNotifier {
   AdsConsentCoordinator({
     required AdsConsentPlatform platform,
     this.sdkInitializationTimeout = const Duration(seconds: 8),
-  }) : _platform = platform {
+  })  : _platform = platform,
+        _privacyConfigurationReady =
+            platform is! PreConsentAdsPrivacyConfigurator {
     final operationAwarePlatform = _operationAwarePlatform;
     operationAwarePlatform?.setNativeConsentStateChangedCallback(
       _nativeConsentStateChanged,
@@ -74,6 +85,9 @@ class AdsConsentCoordinator extends ChangeNotifier {
   bool _hasCompletedReadiness = false;
   bool _authorizationRecheckPending = false;
   bool _authorizationUnresolved = true;
+  bool _privacyConfigurationReady;
+  bool _privacyConfigurationAttempted = false;
+  bool _privacyConfigurationFailed = false;
   Future<void>? _nativeAuthorizationRefresh;
 
   bool get adsAuthorized =>
@@ -89,6 +103,7 @@ class AdsConsentCoordinator extends ChangeNotifier {
       !_disposed &&
       !_nativeConsentFormActive &&
       !_authorizationRecheckPending &&
+      !_privacyConfigurationFailed &&
       (_adsAuthorized || _authorizationUnresolved);
   bool get privacyOptionsAvailable => _privacyOptionsAvailable;
   bool get hasCompletedReadiness => _hasCompletedReadiness;
@@ -106,6 +121,23 @@ class AdsConsentCoordinator extends ChangeNotifier {
   }
 
   Future<bool> _start({required bool recovering}) async {
+    final privacyConfigurator = _platform is PreConsentAdsPrivacyConfigurator
+        ? _platform as PreConsentAdsPrivacyConfigurator
+        : null;
+    if (privacyConfigurator != null && !_privacyConfigurationAttempted) {
+      _privacyConfigurationAttempted = true;
+      try {
+        await privacyConfigurator.configurePrivacyBeforeConsent();
+        _privacyConfigurationReady = true;
+      } catch (error) {
+        _privacyConfigurationReady = false;
+        _privacyConfigurationFailed = true;
+        developer.log(
+          '[AdMob] privacy configuration unavailable test_mode=${AdConfig.testMode}',
+        );
+      }
+    }
+
     var consentRefreshSucceeded = false;
     try {
       final recoverablePlatform = _platform is RecoverableConsentPlatform
@@ -160,7 +192,8 @@ class AdsConsentCoordinator extends ChangeNotifier {
         (!consentRefreshSucceeded && !mayRequestAds) ||
         (!mayRequestAds && consentStatus == ConsentStatus.unknown) ||
         (!mayRequestAds && !consentStatusReadSucceeded);
-    if (!mayRequestAds) {
+    if (!_privacyConfigurationReady) _authorizationUnresolved = true;
+    if (!mayRequestAds || !_privacyConfigurationReady) {
       _setAdsAuthorized(false);
       return false;
     }
@@ -266,6 +299,13 @@ class AdsConsentCoordinator extends ChangeNotifier {
   }
 
   Future<void> _initializeAds() async {
+    if (_privacyConfigurationFailed) {
+      _setAdsAuthorized(false);
+      throw const AdsPrivacyConfigurationFailure();
+    }
+    if (!_privacyConfigurationReady) {
+      throw StateError('Ad privacy configuration is unavailable');
+    }
     if (_sdkInitialized) return;
     var operation = _sdkInitialization;
     if (operation == null) {
@@ -286,10 +326,25 @@ class AdsConsentCoordinator extends ChangeNotifier {
           if (identical(_sdkInitialization, newOperation)) {
             _sdkInitialization = null;
           }
+          if (error is AdsPrivacyConfigurationFailure) {
+            _markPrivacyConfigurationFailed();
+          }
         },
       );
     }
-    await operation.timeout(sdkInitializationTimeout);
+    try {
+      await operation.timeout(sdkInitializationTimeout);
+    } catch (error) {
+      if (error is AdsPrivacyConfigurationFailure) {
+        _markPrivacyConfigurationFailed();
+      }
+      rethrow;
+    }
+  }
+
+  void _markPrivacyConfigurationFailed() {
+    _privacyConfigurationFailed = true;
+    _setAdsAuthorized(false);
   }
 
   void _setAdsAuthorized(bool value) {
@@ -328,19 +383,40 @@ typedef ConsentAuthorizationReader = Future<bool> Function();
 typedef ConsentStatusReader = Future<ConsentStatus> Function();
 typedef PrivacyOptionsRequirementReader = Future<bool> Function();
 typedef AdsSdkInitializer = Future<void> Function();
+typedef AdsPrivacyConfigurator = Future<void> Function();
+
+const MethodChannel _androidAdsPrivacyChannel =
+    MethodChannel('com.wisam.salatTime/ads_privacy');
+
+Future<void> _configureGoogleAdsPrivacyBeforeConsent() async {
+  if (defaultTargetPlatform == TargetPlatform.iOS) {
+    await MobileAds.instance.setSameAppKeyEnabled(false);
+  }
+}
 
 Future<void> _initializeGoogleAdsSdk() async {
-  await MobileAds.instance.updateRequestConfiguration(
-    RequestConfiguration(
-      tagForChildDirectedTreatment: TagForChildDirectedTreatment.no,
-    ),
-  );
+  try {
+    await MobileAds.instance.updateRequestConfiguration(
+      AdConfig.requestConfiguration,
+    );
+  } catch (_) {
+    throw const AdsPrivacyConfigurationFailure();
+  }
   await MobileAds.instance.initialize();
+  if (defaultTargetPlatform == TargetPlatform.android) {
+    try {
+      await _androidAdsPrivacyChannel
+          .invokeMethod<void>('disablePublisherFirstPartyId');
+    } catch (_) {
+      throw const AdsPrivacyConfigurationFailure();
+    }
+  }
 }
 
 class GoogleConsentPlatform
     implements
         AdsConsentPlatform,
+        PreConsentAdsPrivacyConfigurator,
         NativeConsentOperationAwarePlatform,
         ConsentStatusAwarePlatform,
         RecoverableConsentPlatform {
@@ -351,6 +427,7 @@ class GoogleConsentPlatform
     ConsentAuthorizationReader? readCanRequestAds,
     ConsentStatusReader? readConsentStatus,
     PrivacyOptionsRequirementReader? readPrivacyOptionsRequired,
+    AdsPrivacyConfigurator? configurePrivacyBeforeConsent,
     AdsSdkInitializer? initializeAds,
     this.consentUpdateTimeout = const Duration(seconds: 8),
   })  : _requestConsentInfoUpdate = requestConsentInfoUpdate ??
@@ -371,6 +448,8 @@ class GoogleConsentPlatform
                 await ConsentInformation.instance
                     .getPrivacyOptionsRequirementStatus() ==
                 PrivacyOptionsRequirementStatus.required),
+        _configurePrivacyBeforeConsent = configurePrivacyBeforeConsent ??
+            _configureGoogleAdsPrivacyBeforeConsent,
         _readConsentStatus = readConsentStatus ??
             (() => ConsentInformation.instance.getConsentStatus()),
         _initializeAds = initializeAds ?? _initializeGoogleAdsSdk;
@@ -381,6 +460,7 @@ class GoogleConsentPlatform
   final ConsentAuthorizationReader _readCanRequestAds;
   final ConsentStatusReader _readConsentStatus;
   final PrivacyOptionsRequirementReader _readPrivacyOptionsRequired;
+  final AdsPrivacyConfigurator _configurePrivacyBeforeConsent;
   final AdsSdkInitializer _initializeAds;
   final Duration consentUpdateTimeout;
   Future<void>? _activeNativeOperation;
@@ -405,6 +485,10 @@ class GoogleConsentPlatform
     _disposed = true;
     _nativeConsentStateChangedCallback = null;
   }
+
+  @override
+  Future<void> configurePrivacyBeforeConsent() =>
+      _configurePrivacyBeforeConsent();
 
   @override
   Future<void> refreshConsentAndShowRequiredForm() async {

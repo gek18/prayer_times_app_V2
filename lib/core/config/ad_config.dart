@@ -6,6 +6,8 @@ enum AdPlacement { home, hisnAlMuslim, qiblah }
 /// AdMob identifiers for production and explicit test builds.
 abstract final class AdConfig {
   static const AdRequest request = AdRequest(nonPersonalizedAds: true);
+  static RequestConfiguration get requestConfiguration =>
+      RequestConfiguration(maxAdContentRating: MaxAdContentRating.g);
   static const Set<AdPlacement> bannerPlacements = {AdPlacement.home};
   static const Set<AdPlacement> interstitialPlacements = {
     AdPlacement.hisnAlMuslim,

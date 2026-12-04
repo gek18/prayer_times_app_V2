@@ -2,12 +2,14 @@ package com.wisam.salatTime
 
 import android.hardware.GeomagneticField
 import android.os.Bundle
+import com.google.android.gms.ads.MobileAds
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity: FlutterActivity() {
   private val CHANNEL = "qibla/declination"
+  private val ADS_PRIVACY_CHANNEL = "com.wisam.salatTime/ads_privacy"
 
   override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
     super.configureFlutterEngine(flutterEngine)
@@ -21,6 +23,23 @@ class MainActivity: FlutterActivity() {
 
         val geo = GeomagneticField(lat, lon, alt, time)
         result.success(geo.declination.toDouble()) 
+      } else {
+        result.notImplemented()
+      }
+    }
+
+    MethodChannel(flutterEngine.dartExecutor.binaryMessenger, ADS_PRIVACY_CHANNEL).setMethodCallHandler { call, result ->
+      if (call.method == "disablePublisherFirstPartyId") {
+        val persisted = MobileAds.putPublisherFirstPartyIdEnabled(false)
+        if (persisted) {
+          result.success(null)
+        } else {
+          result.error(
+            "privacy_configuration_failed",
+            "Publisher first-party ID opt-out was not persisted",
+            null
+          )
+        }
       } else {
         result.notImplemented()
       }

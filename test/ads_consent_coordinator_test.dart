@@ -6,6 +6,85 @@ import 'package:prayer_times_app/core/services/ads_consent_coordinator.dart';
 
 void main() {
   group('AdsConsentCoordinator', () {
+    test('applies platform privacy settings before UMP and ad initialization',
+        () async {
+      final events = <String>[];
+      final platform = GoogleConsentPlatform(
+        configurePrivacyBeforeConsent: () async {
+          events.add('privacy');
+        },
+        requestConsentInfoUpdate: (parameters, onSuccess, onFailure) {
+          events.add('ump');
+          onSuccess();
+        },
+        readConsentStatus: () async => ConsentStatus.notRequired,
+        readCanRequestAds: () async => true,
+        readPrivacyOptionsRequired: () async => false,
+        initializeAds: () async {
+          events.add('initialize');
+        },
+      );
+      final coordinator = AdsConsentCoordinator(platform: platform);
+      addTearDown(coordinator.dispose);
+
+      expect(await coordinator.start(), isTrue);
+      expect(events, ['privacy', 'ump', 'initialize']);
+    });
+
+    test('fails closed when early privacy configuration cannot be applied',
+        () async {
+      var initializationCount = 0;
+      var privacyConfigurationCount = 0;
+      final platform = GoogleConsentPlatform(
+        configurePrivacyBeforeConsent: () async {
+          privacyConfigurationCount++;
+          throw StateError('privacy configuration failed');
+        },
+        requestConsentInfoUpdate: (parameters, onSuccess, onFailure) =>
+            onSuccess(),
+        readConsentStatus: () async => ConsentStatus.notRequired,
+        readCanRequestAds: () async => true,
+        readPrivacyOptionsRequired: () async => false,
+        initializeAds: () async {
+          initializationCount++;
+        },
+      );
+      final coordinator = AdsConsentCoordinator(platform: platform);
+      addTearDown(coordinator.dispose);
+
+      expect(await coordinator.start(), isFalse);
+      expect(coordinator.adsAuthorized, isFalse);
+      expect(coordinator.canRecoverAds, isFalse);
+      expect(await coordinator.recover(), isFalse);
+      expect(privacyConfigurationCount, 1);
+      expect(initializationCount, 0);
+    });
+
+    test('does not retry a failed native privacy configuration', () async {
+      var initializationCount = 0;
+      final platform = GoogleConsentPlatform(
+        requestConsentInfoUpdate: (parameters, onSuccess, onFailure) =>
+            onSuccess(),
+        readConsentStatus: () async => ConsentStatus.notRequired,
+        readCanRequestAds: () async => true,
+        readPrivacyOptionsRequired: () async => false,
+        initializeAds: () async {
+          initializationCount++;
+          throw const AdsPrivacyConfigurationFailure();
+        },
+      );
+      final coordinator = AdsConsentCoordinator(platform: platform);
+      addTearDown(coordinator.dispose);
+
+      expect(await coordinator.start(), isFalse);
+      expect(coordinator.adsAuthorized, isFalse);
+      expect(coordinator.canRecoverAds, isFalse);
+      expect(initializationCount, 1);
+
+      expect(await coordinator.recover(), isFalse);
+      expect(initializationCount, 1);
+    });
+
     test('coalesces launch refresh and initializes only after consent',
         () async {
       final platform = _ConsentPlatform();
@@ -427,10 +506,12 @@ void main() {
       var allowed = true;
       var deferAuthorization = false;
       final authorizationGate = Completer<bool>();
+      final consentUpdateRequested = Completer<void>();
       final platform = GoogleConsentPlatform(
         requestConsentInfoUpdate: (parameters, onSuccess, onFailure) {
           updateCount++;
           onUpdateSuccess = onSuccess;
+          consentUpdateRequested.complete();
         },
         showRequiredConsentForm: (onComplete) {
           formCount++;
@@ -457,6 +538,7 @@ void main() {
       });
 
       final initialStart = coordinator.start();
+      await consentUpdateRequested.future;
       onUpdateSuccess!();
       expect(await initialStart, isFalse);
       expect(platform.nativeConsentFormActive, isTrue);
