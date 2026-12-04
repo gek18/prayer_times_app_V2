@@ -23,6 +23,7 @@ class _FixedLocation extends LocationRepository {
     double? oldLat,
     double? oldLon,
     bool forceFresh = false,
+    bool requestPermission = true,
   }) async =>
       location;
 }

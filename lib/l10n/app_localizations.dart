@@ -380,6 +380,42 @@ abstract class AppLocalizations {
   /// **'Find and preview'**
   String get locationCurrentConfirmAction;
 
+  /// No description provided for @locationCurrentCancel.
+  ///
+  /// In en, this message translates to:
+  /// **'Cancel'**
+  String get locationCurrentCancel;
+
+  /// No description provided for @locationPermissionDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Location access was denied. You can choose a city manually or try again.'**
+  String get locationPermissionDenied;
+
+  /// No description provided for @locationPermissionPermanentlyDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Location access is blocked in system settings. You can choose a city manually or change the app permission.'**
+  String get locationPermissionPermanentlyDenied;
+
+  /// No description provided for @locationServicesDisabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Location services are turned off. You can choose a city manually or turn them on in settings.'**
+  String get locationServicesDisabled;
+
+  /// No description provided for @locationOpenAppSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Open app settings'**
+  String get locationOpenAppSettings;
+
+  /// No description provided for @locationOpenServicesSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Open location settings'**
+  String get locationOpenServicesSettings;
+
   /// Cancels location selection without applying the selected candidate.
   ///
   /// In en, this message translates to:
@@ -1137,6 +1173,36 @@ abstract class AppLocalizations {
   /// **'Allow exact alarms'**
   String get settingsExactAlarmAccessAction;
 
+  /// No description provided for @settingsPermissionActivate.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable permission'**
+  String get settingsPermissionActivate;
+
+  /// No description provided for @settingsPermissionLater.
+  ///
+  /// In en, this message translates to:
+  /// **'Later'**
+  String get settingsPermissionLater;
+
+  /// No description provided for @settingsNotificationAccessAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Enable notifications'**
+  String get settingsNotificationAccessAction;
+
+  /// No description provided for @settingsNotificationSettingsAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Open notification settings'**
+  String get settingsNotificationSettingsAction;
+
+  /// No description provided for @settingsNotificationAccessSummary.
+  ///
+  /// In en, this message translates to:
+  /// **'Allow prayer-time alerts and reminders.'**
+  String get settingsNotificationAccessSummary;
+
   /// No description provided for @settingsAdvancedCalculation.
   ///
   /// In en, this message translates to:
@@ -1406,6 +1472,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Could not check location access. Try again.'**
   String get qiblaPermissionFailure;
+
+  /// No description provided for @qiblaPermissionPermanentlyDenied.
+  ///
+  /// In en, this message translates to:
+  /// **'Location access is blocked in system settings. Open app settings to allow Qibla direction.'**
+  String get qiblaPermissionPermanentlyDenied;
+
+  /// No description provided for @qiblaLocationServicesDisabled.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on location services to calculate Qibla direction.'**
+  String get qiblaLocationServicesDisabled;
+
+  /// No description provided for @qiblaOpenAppSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Open app settings'**
+  String get qiblaOpenAppSettings;
+
+  /// No description provided for @qiblaOpenLocationSettings.
+  ///
+  /// In en, this message translates to:
+  /// **'Open location settings'**
+  String get qiblaOpenLocationSettings;
 
   /// No description provided for @qiblaSensorUnsupported.
   ///

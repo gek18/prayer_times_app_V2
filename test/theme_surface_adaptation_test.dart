@@ -289,7 +289,7 @@ void main() {
       final dialog = tester.widget<AlertDialog>(find.byType(AlertDialog));
       expect(dialog.backgroundColor, palette.surface);
       expect(find.text(l10n.settingsPermissionsTitle), findsOneWidget);
-      await tester.tap(find.text(l10n.settingsOkay));
+      await tester.tap(find.text(l10n.settingsPermissionLater));
       await _pumpFrames(tester, 4);
       await tester
           .ensureVisible(find.byKey(const ValueKey('settings-offsets')));

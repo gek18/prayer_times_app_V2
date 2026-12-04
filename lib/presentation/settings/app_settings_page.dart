@@ -5,6 +5,8 @@ import 'appearance_settings.dart';
 import 'package:prayer_times_app/presentation/widgets/location_flow_widgets.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:prayer_times_app/data/services/notification_service.dart';
+import 'package:prayer_times_app/core/services/notification_permission_coordinator.dart';
+import 'package:prayer_times_app/core/services/native_dialog_coordinator.dart';
 import 'package:prayer_times_app/data/services/prayer_background_work.dart';
 import 'package:prayer_times_app/data/repositories/prayer_calculation_settings_repository.dart';
 import 'package:prayer_times_app/data/services/prayer_calculation.dart';
@@ -17,6 +19,7 @@ import 'package:prayer_times_app/core/theme/salat_design_tokens.dart';
 import 'package:prayer_times_app/core/config/external_links.dart';
 import 'package:prayer_times_app/presentation/settings/privacy_page.dart';
 import 'package:url_launcher/url_launcher.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:developer' as developer;
 
 class AppSettingsPage extends ConsumerStatefulWidget {
@@ -58,6 +61,9 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
 
   bool _notificationsEnabled = true;
   bool _exactAlarmsAllowed = true;
+  bool _notificationPermissionAttempted = false;
+  bool _notificationActionPending = false;
+  bool _permissionDialogVisible = false;
   bool _isSaving = false;
   bool _loading = true;
   bool _loadInFlight = false;
@@ -96,6 +102,7 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
     WidgetsBinding.instance.addObserver(this);
     widget.viewModel?.addListener(_appliedStateChanged);
     _loadSettings();
+    _loadNotificationPermissionHistory();
     _checkPermissions();
   }
 
@@ -107,6 +114,12 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
   }
 
   Future<void> _checkPermissions({bool showPrompt = true}) async {
+    if (showPrompt) {
+      await ref
+          .read(notificationPermissionCoordinatorProvider)
+          .waitUntilLaunchRequestSettles();
+      if (!mounted) return;
+    }
     final notificationService = ref.read(notificationServiceProvider);
 
     try {
@@ -120,27 +133,87 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
         });
       }
 
-      if (showPrompt && mounted && (!notif || !exact)) {
-        _showPermissionDialog(notifEnabled: notif, exactAllowed: exact);
+      if (showPrompt && mounted && !exact && !_permissionDialogVisible) {
+        await _showPermissionDialog();
       }
     } catch (e) {
       developer.log("⚠️ Permission check error: $e");
     }
   }
 
-  Future<void> _openExactAlarmAccess() async {
+  Future<void> _openExactAlarmAccess({bool dialogGateOwned = false}) async {
+    await ref
+        .read(notificationPermissionCoordinatorProvider)
+        .waitUntilLaunchRequestSettles();
+    if (!mounted) return;
     final service = ref.read(notificationServiceProvider);
     try {
       if (!await service.canScheduleExactAlarms()) {
-        await service.requestExactAlarmsPermission();
+        if (dialogGateOwned) {
+          await service.requestExactAlarmsPermission();
+        } else {
+          await ref
+              .read(nativeDialogCoordinatorProvider)
+              .run(service.requestExactAlarmsPermission);
+        }
       }
     } catch (error) {
       developer.log('Exact alarm settings could not be opened: $error');
     }
     if (!mounted) return;
-    await _checkPermissions();
+    await _checkPermissions(showPrompt: false);
     if (mounted && _exactAlarmsAllowed) {
-      await widget.viewModel?.refreshNotifications();
+      await widget.viewModel?.refreshAfterPermissionChange();
+    }
+  }
+
+  Future<void> _loadNotificationPermissionHistory() async {
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      if (!mounted) return;
+      setState(() => _notificationPermissionAttempted = preferences.getBool(
+            NotificationPermissionCoordinator.permissionAttemptedKey,
+          ) ??
+          false);
+    } catch (error) {
+      developer.log('Notification permission history unavailable: $error');
+    }
+  }
+
+  Future<void> _activateNotificationAccess() async {
+    if (_notificationActionPending) return;
+    setState(() => _notificationActionPending = true);
+    try {
+      await ref
+          .read(notificationPermissionCoordinatorProvider)
+          .waitUntilLaunchRequestSettles();
+      await _loadNotificationPermissionHistory();
+      if (!mounted) return;
+      final service = ref.read(notificationServiceProvider);
+      if (_notificationPermissionAttempted) {
+        await ref
+            .read(nativeDialogCoordinatorProvider)
+            .run(service.openNotificationSettings);
+        return;
+      }
+
+      await ref
+          .read(nativeDialogCoordinatorProvider)
+          .run(service.requestPermissions);
+      final enabled = await service.areNotificationsEnabled();
+      final preferences = await SharedPreferences.getInstance();
+      await preferences.setBool(
+        NotificationPermissionCoordinator.permissionAttemptedKey,
+        true,
+      );
+      if (!mounted) return;
+      setState(() => _notificationPermissionAttempted = true);
+      await _checkPermissions(showPrompt: false);
+      if (enabled) await widget.viewModel?.refreshAfterPermissionChange();
+    } catch (error) {
+      developer.log('Notification permission recovery failed: $error');
+    } finally {
+      if (mounted) setState(() => _notificationActionPending = false);
     }
   }
 
@@ -148,32 +221,46 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
     if (mounted) setState(() {});
   }
 
-  void _showPermissionDialog(
-      {required bool notifEnabled, required bool exactAllowed}) {
+  Future<void> _showPermissionDialog() async {
+    if (_permissionDialogVisible) return;
+    _permissionDialogVisible = true;
     final tokens = context.salatTokens;
-    showDialog<void>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-              backgroundColor: tokens.palette.surface,
-              shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(tokens.radiusHero)),
-              title:
-                  Text(_l10n.settingsPermissionsTitle, style: tokens.pageTitle),
-              content: Text(
-                  !notifEnabled && !exactAllowed
-                      ? _l10n.settingsPermissionsBothBody
-                      : !notifEnabled
-                          ? _l10n.settingsPermissionsNotificationsBody
-                          : _l10n.settingsPermissionsExactBody,
-                  style: tokens.body),
-              actions: [
-                LocationFlowAction(
-                    label: _l10n.settingsOkay,
-                    semanticsLabel: _l10n.settingsOkay,
-                    icon: Icons.check,
-                    onPressed: () => Navigator.pop(dialogContext))
-              ],
-            ));
+    try {
+      await ref.read(nativeDialogCoordinatorProvider).run(() async {
+        final activate = await showDialog<bool>(
+          context: context,
+          builder: (dialogContext) => AlertDialog(
+            backgroundColor: tokens.palette.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(tokens.radiusHero),
+            ),
+            title: Text(
+              _l10n.settingsPermissionsTitle,
+              style: tokens.pageTitle,
+            ),
+            content: Text(
+              _l10n.settingsPermissionsExactBody,
+              style: tokens.body,
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext, false),
+                child: Text(_l10n.settingsPermissionLater),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, true),
+                child: Text(_l10n.settingsPermissionActivate),
+              ),
+            ],
+          ),
+        );
+        if (activate == true && mounted) {
+          await _openExactAlarmAccess(dialogGateOwned: true);
+        }
+      });
+    } finally {
+      _permissionDialogVisible = false;
+    }
   }
 
   Future<void> _loadSettings() async {
@@ -352,7 +439,10 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
     final viewModel = widget.viewModel;
     if (viewModel == null) return;
     await Navigator.of(context).push<bool>(MaterialPageRoute<bool>(
-      builder: (_) => LocationSelectionPage(viewModel: viewModel),
+      builder: (_) => LocationSelectionPage(
+        viewModel: viewModel,
+        dialogCoordinator: ref.read(nativeDialogCoordinatorProvider),
+      ),
     ));
     if (mounted) setState(() {});
   }
@@ -556,6 +646,18 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
               onChanged: busy
                   ? null
                   : (value) => setState(() => _preFajrReminder = value)),
+          if (!_notificationsEnabled)
+            SettingsRow(
+              key: const ValueKey('settings-notification-access'),
+              title: _notificationPermissionAttempted
+                  ? l.settingsNotificationSettingsAction
+                  : l.settingsNotificationAccessAction,
+              summary: l.settingsNotificationAccessSummary,
+              icon: Icons.notifications_active_outlined,
+              onTap: _notificationActionPending
+                  ? null
+                  : _activateNotificationAccess,
+            ),
         ]),
         if (!_notificationsEnabled || !_exactAlarmsAllowed) ...[
           SizedBox(height: t.space3),

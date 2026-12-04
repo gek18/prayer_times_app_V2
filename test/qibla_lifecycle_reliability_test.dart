@@ -326,6 +326,50 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('permanently denied Qibla location offers app settings',
+      (tester) async {
+    var settingsOpens = 0;
+    await tester.pumpWidget(_app(QiblaFinder(
+      requestLocationPermission: () async => false,
+      permissionPermanentlyDenied: true,
+      sensorSupported: true,
+      openAppSettings: () async {
+        settingsOpens++;
+        return true;
+      },
+    )));
+    await _pumpFrames(tester);
+    final l10n = AppLocalizations.of(tester.element(find.byType(QiblaFinder)));
+    expect(find.text(l10n.qiblaPermissionPermanentlyDenied), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('qibla-open-settings')),
+        findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('qibla-retry')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey<String>('qibla-open-settings')));
+    await _pumpFrames(tester);
+    expect(settingsOpens, 1);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('disabled location services offers its own settings recovery',
+      (tester) async {
+    var settingsOpens = 0;
+    await tester.pumpWidget(_app(QiblaFinder(
+      requestLocationPermission: () async => true,
+      locationServicesEnabled: false,
+      openLocationSettings: () async {
+        settingsOpens++;
+        return true;
+      },
+    )));
+    await _pumpFrames(tester);
+    final l10n = AppLocalizations.of(tester.element(find.byType(QiblaFinder)));
+    expect(find.text(l10n.qiblaLocationServicesDisabled), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey<String>('qibla-open-settings')));
+    await _pumpFrames(tester);
+    expect(settingsOpens, 1);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets(
       'D02 overlapping retries and recovery keep one active subscription',
       (tester) async {

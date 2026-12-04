@@ -5,9 +5,24 @@ import 'package:geocoding/geocoding.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../core/services/native_dialog_coordinator.dart';
 import '../services/prayer_location_zone.dart';
 
-final locationRepositoryProvider = Provider((ref) => LocationRepository());
+final locationRepositoryProvider = Provider((ref) => LocationRepository(
+      dialogCoordinator: ref.read(nativeDialogCoordinatorProvider),
+    ));
+
+enum LocationAccessIssue {
+  permissionDenied,
+  permissionPermanentlyDenied,
+  servicesDisabled,
+}
+
+class LocationAccessFailure implements Exception {
+  const LocationAccessFailure(this.issue);
+
+  final LocationAccessIssue issue;
+}
 
 class LocationData {
   const LocationData({
@@ -35,9 +50,11 @@ class LocationRepository {
     Future<List<Placemark>> Function(double latitude, double longitude)?
         placemarkResolver,
     Future<SharedPreferences> Function()? preferencesLoader,
+    NativeDialogCoordinator? dialogCoordinator,
   })  : _addressResolver = addressResolver,
         _placemarkResolver = placemarkResolver,
-        _preferencesLoader = preferencesLoader ?? SharedPreferences.getInstance;
+        _preferencesLoader = preferencesLoader ?? SharedPreferences.getInstance,
+        _dialogCoordinator = dialogCoordinator ?? NativeDialogCoordinator();
 
   static const String _kAppliedSnapshot = 'applied_location_snapshot_v1';
   static const String _kCachedSnapshot = 'cached_location_snapshot_v1';
@@ -51,6 +68,7 @@ class LocationRepository {
   final Future<List<Placemark>> Function(double latitude, double longitude)?
       _placemarkResolver;
   final Future<SharedPreferences> Function() _preferencesLoader;
+  final NativeDialogCoordinator _dialogCoordinator;
 
   Future<LocationData?> loadCachedLocation() =>
       _loadCachedLocation(migrateLegacy: true);
@@ -198,23 +216,31 @@ class LocationRepository {
     double? oldLat,
     double? oldLon,
     bool forceFresh = false,
+    bool requestPermission = true,
   }) async {
     final isEnabled = await Geolocator.isLocationServiceEnabled();
     if (!isEnabled) {
-      throw Exception("Location services are disabled.");
+      throw const LocationAccessFailure(LocationAccessIssue.servicesDisabled);
     }
 
     LocationPermission permission = await Geolocator.checkPermission();
 
     if (permission == LocationPermission.deniedForever) {
-      throw Exception("Location permission permanently denied.");
+      throw const LocationAccessFailure(
+          LocationAccessIssue.permissionPermanentlyDenied);
     }
 
+    if (permission == LocationPermission.denied && requestPermission) {
+      permission = await _dialogCoordinator.run(
+        Geolocator.requestPermission,
+      );
+    }
+    if (permission == LocationPermission.deniedForever) {
+      throw const LocationAccessFailure(
+          LocationAccessIssue.permissionPermanentlyDenied);
+    }
     if (permission == LocationPermission.denied) {
-      permission = await Geolocator.requestPermission();
-      if (permission == LocationPermission.denied) {
-        throw Exception("Location permission denied.");
-      }
+      throw const LocationAccessFailure(LocationAccessIssue.permissionDenied);
     }
 
     Position? position =
@@ -279,8 +305,8 @@ class LocationRepository {
     String? countryCode;
 
     try {
-      final placemarks = await (_placemarkResolver ??
-          _geocoding.placemarkFromCoordinates)(
+      final placemarks =
+          await (_placemarkResolver ?? _geocoding.placemarkFromCoordinates)(
         position.latitude,
         position.longitude,
       );
@@ -341,8 +367,8 @@ class LocationRepository {
       );
       List<Placemark> placemarks = const [];
       try {
-        placemarks = await (_placemarkResolver ??
-            _geocoding.placemarkFromCoordinates)(
+        placemarks =
+            await (_placemarkResolver ?? _geocoding.placemarkFromCoordinates)(
           match.latitude,
           match.longitude,
         );

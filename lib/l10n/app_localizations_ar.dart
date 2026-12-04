@@ -164,6 +164,27 @@ class AppLocalizationsAr extends AppLocalizations {
   String get locationCurrentConfirmAction => 'تحديد الموقع ومعاينته';
 
   @override
+  String get locationCurrentCancel => 'إلغاء';
+
+  @override
+  String get locationPermissionDenied =>
+      'تم رفض الوصول إلى الموقع. يمكنك اختيار مدينة يدويًا أو المحاولة مرة أخرى.';
+
+  @override
+  String get locationPermissionPermanentlyDenied =>
+      'الوصول إلى الموقع محظور في إعدادات النظام. يمكنك اختيار مدينة يدويًا أو تغيير إذن التطبيق.';
+
+  @override
+  String get locationServicesDisabled =>
+      'خدمات الموقع متوقفة. يمكنك اختيار مدينة يدويًا أو تشغيلها من الإعدادات.';
+
+  @override
+  String get locationOpenAppSettings => 'فتح إعدادات التطبيق';
+
+  @override
+  String get locationOpenServicesSettings => 'فتح إعدادات الموقع';
+
+  @override
   String get locationCancel => 'إلغاء';
 
   @override
@@ -596,6 +617,22 @@ class AppLocalizationsAr extends AppLocalizations {
   String get settingsExactAlarmAccessAction => 'السماح بالجدولة الدقيقة';
 
   @override
+  String get settingsPermissionActivate => 'تفعيل الصلاحية';
+
+  @override
+  String get settingsPermissionLater => 'لاحقًا';
+
+  @override
+  String get settingsNotificationAccessAction => 'تفعيل الإشعارات';
+
+  @override
+  String get settingsNotificationSettingsAction => 'فتح إعدادات الإشعارات';
+
+  @override
+  String get settingsNotificationAccessSummary =>
+      'للسماح بتنبيهات مواقيت الصلاة والتذكيرات.';
+
+  @override
   String get settingsAdvancedCalculation => 'إعدادات الحساب المتقدمة';
 
   @override
@@ -744,6 +781,20 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get qiblaPermissionFailure =>
       'تعذّر التحقق من صلاحية الموقع. أعد المحاولة.';
+
+  @override
+  String get qiblaPermissionPermanentlyDenied =>
+      'الوصول إلى الموقع محظور في إعدادات النظام. افتح إعدادات التطبيق للسماح بتحديد اتجاه القبلة.';
+
+  @override
+  String get qiblaLocationServicesDisabled =>
+      'شغّل خدمات الموقع لحساب اتجاه القبلة.';
+
+  @override
+  String get qiblaOpenAppSettings => 'فتح إعدادات التطبيق';
+
+  @override
+  String get qiblaOpenLocationSettings => 'فتح إعدادات الموقع';
 
   @override
   String get qiblaSensorUnsupported =>

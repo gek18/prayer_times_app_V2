@@ -3,6 +3,9 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:prayer_times_app/core/services/ads_consent_coordinator.dart';
+import 'package:prayer_times_app/core/services/native_dialog_coordinator.dart';
+import 'package:prayer_times_app/core/services/notification_permission_coordinator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   group('AdsConsentCoordinator', () {
@@ -103,6 +106,71 @@ void main() {
       expect(await second, isTrue);
       expect(platform.initializeCount, 1);
       expect(coordinator.adsAuthorized, isTrue);
+    });
+
+    test('notification authorization proceeds during stalled SDK init',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final platform = _ConsentPlatform()..initializeGate = Completer<void>();
+      final ads = AdsConsentCoordinator(
+        platform: platform,
+        sdkInitializationTimeout: const Duration(seconds: 2),
+      );
+      addTearDown(ads.dispose);
+      final adsStartup = ads.start();
+      await Future<void>.delayed(Duration.zero);
+      expect(platform.initializeCount, 1);
+
+      final permission = NotificationPermissionCoordinator(
+        dialogCoordinator: NativeDialogCoordinator(),
+      );
+      var requestCount = 0;
+      final granted = await permission
+          .requestAtFirstLaunch(
+            notificationsEnabled: () async => false,
+            requestPermissions: () async {
+              requestCount++;
+              return true;
+            },
+            onGranted: () async {},
+          )
+          .timeout(const Duration(milliseconds: 100));
+
+      expect(granted, isTrue);
+      expect(requestCount, 1);
+      platform.initializeGate!.complete();
+      expect(await adsStartup, isTrue);
+    });
+
+    test('offline UMP failure cannot block fresh notification authorization',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final platform = _ConsentPlatform()
+        ..throwOnRefresh = true
+        ..mayRequestAds = false;
+      final ads = AdsConsentCoordinator(platform: platform);
+      addTearDown(ads.dispose);
+      final adsStartup = ads.start();
+
+      final permission = NotificationPermissionCoordinator(
+        dialogCoordinator: NativeDialogCoordinator(),
+      );
+      var requestCount = 0;
+      expect(
+        await permission
+            .requestAtFirstLaunch(
+              notificationsEnabled: () async => false,
+              requestPermissions: () async {
+                requestCount++;
+                return true;
+              },
+              onGranted: () async {},
+            )
+            .timeout(const Duration(milliseconds: 100)),
+        isTrue,
+      );
+      expect(requestCount, 1);
+      expect(await adsStartup, isFalse);
     });
 
     test('denial and refresh errors suppress ads when no cached consent exists',
@@ -283,7 +351,6 @@ void main() {
         'safely serializes a consent update callback that arrives after timeout',
         () async {
       void Function()? lateSuccess;
-      void Function()? finishForm;
       var formCount = 0;
       final platform = GoogleConsentPlatform(
         requestConsentInfoUpdate: (parameters, onSuccess, onFailure) {
@@ -291,7 +358,7 @@ void main() {
         },
         showRequiredConsentForm: (onComplete) {
           formCount++;
-          finishForm = () => onComplete(null);
+          onComplete(null);
         },
         readConsentStatus: () async => ConsentStatus.required,
         consentUpdateTimeout: const Duration(milliseconds: 10),
@@ -304,11 +371,119 @@ void main() {
       lateSuccess!();
       await Future<void>.delayed(Duration.zero);
 
-      expect(formCount, 1);
-      expect(platform.nativeConsentFormActive, isTrue);
-      finishForm!();
-      await Future<void>.delayed(Duration.zero);
+      expect(formCount, 0);
       expect(platform.nativeConsentFormActive, isFalse);
+    });
+
+    test('stalled consent retrieval does not reserve the dialog gate',
+        () async {
+      final dialogs = NativeDialogCoordinator();
+      void Function()? lateSuccess;
+      final platform = GoogleConsentPlatform(
+        dialogCoordinator: dialogs,
+        requestConsentInfoUpdate: (parameters, onSuccess, onFailure) {
+          lateSuccess = onSuccess;
+        },
+        consentUpdateTimeout: const Duration(milliseconds: 10),
+      );
+
+      await expectLater(
+        platform.refreshConsentAndShowRequiredForm(),
+        throwsA(isA<TimeoutException>()),
+      );
+
+      var permissionPromptStarted = false;
+      await dialogs.run(() async {
+        permissionPromptStarted = true;
+      });
+      expect(permissionPromptStarted, isTrue);
+      expect(platform.nativeConsentFormActive, isFalse);
+
+      lateSuccess!();
+      await Future<void>.delayed(Duration.zero);
+      expect(platform.nativeConsentFormActive, isFalse,
+          reason: 'stale UMP callbacks cannot reclaim presentation ownership');
+    });
+
+    test('delayed required form waits for active notification permission',
+        () async {
+      final dialogs = NativeDialogCoordinator();
+      void Function()? consentUpdateSucceeded;
+      void Function()? dismissConsentForm;
+      final notificationStarted = Completer<void>();
+      final releaseNotification = Completer<void>();
+      final consentFormStarted = Completer<void>();
+      var overlappingForms = false;
+      var notificationActive = false;
+      final platform = GoogleConsentPlatform(
+        dialogCoordinator: dialogs,
+        requestConsentInfoUpdate: (parameters, onSuccess, onFailure) {
+          consentUpdateSucceeded = onSuccess;
+        },
+        readConsentStatus: () async => ConsentStatus.required,
+        showRequiredConsentForm: (onComplete) {
+          overlappingForms = notificationActive;
+          consentFormStarted.complete();
+          dismissConsentForm = () => onComplete(null);
+        },
+        consentUpdateTimeout: const Duration(seconds: 1),
+      );
+
+      final consentRefresh = platform.refreshConsentAndShowRequiredForm();
+      final notification = dialogs.run(() async {
+        notificationActive = true;
+        notificationStarted.complete();
+        await releaseNotification.future;
+        notificationActive = false;
+      });
+      await notificationStarted.future;
+      consentUpdateSucceeded!();
+      await Future<void>.delayed(Duration.zero);
+
+      expect(platform.nativeConsentFormActive, isTrue);
+      expect(consentFormStarted.isCompleted, isFalse);
+      expect(overlappingForms, isFalse);
+
+      releaseNotification.complete();
+      await notification;
+      await consentFormStarted.future;
+      expect(overlappingForms, isFalse);
+      dismissConsentForm!();
+      await consentRefresh;
+      expect(platform.nativeConsentFormActive, isFalse);
+    });
+
+    test('permission waits until an active UMP form is actually dismissed',
+        () async {
+      final dialogs = NativeDialogCoordinator();
+      void Function()? consentUpdateSucceeded;
+      void Function()? dismissConsentForm;
+      var permissionPromptStarted = false;
+      final consentFormStarted = Completer<void>();
+      final platform = GoogleConsentPlatform(
+        dialogCoordinator: dialogs,
+        requestConsentInfoUpdate: (parameters, onSuccess, onFailure) {
+          consentUpdateSucceeded = onSuccess;
+        },
+        readConsentStatus: () async => ConsentStatus.required,
+        showRequiredConsentForm: (onComplete) {
+          consentFormStarted.complete();
+          dismissConsentForm = () => onComplete(null);
+        },
+      );
+
+      final consentRefresh = platform.refreshConsentAndShowRequiredForm();
+      consentUpdateSucceeded!();
+      await consentFormStarted.future;
+      final notification = dialogs.run(() async {
+        permissionPromptStarted = true;
+      });
+      await Future<void>.delayed(Duration.zero);
+      expect(permissionPromptStarted, isFalse);
+
+      dismissConsentForm!();
+      await Future.wait([consentRefresh, notification]);
+      expect(permissionPromptStarted, isTrue);
     });
 
     test('ignores a consent form callback that arrives after timeout',

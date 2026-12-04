@@ -49,7 +49,7 @@ class HeldGps extends FakeLocationRepository {
   Completer<LocationData>? barrier;
   @override
   Future<LocationData> resolveCurrentLocation(
-          {double? oldLat, double? oldLon, bool forceFresh = false}) async =>
+          {double? oldLat, double? oldLon, bool forceFresh = false, bool requestPermission = true}) async =>
       await barrier?.future ?? location;
   @override
   Future<void> persistAppliedLocation(LocationData candidate) async {}

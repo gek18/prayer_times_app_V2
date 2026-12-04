@@ -1,0 +1,137 @@
+import 'dart:async';
+import 'dart:developer' as developer;
+
+import 'package:hooks_riverpod/hooks_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'native_dialog_coordinator.dart';
+
+final notificationPermissionCoordinatorProvider =
+    Provider<NotificationPermissionCoordinator>(
+  (ref) => NotificationPermissionCoordinator(
+    dialogCoordinator: ref.read(nativeDialogCoordinatorProvider),
+  ),
+);
+
+class NotificationPermissionCoordinator {
+  static const _legacyInstallEvidenceKeys = <String>{
+    'applied_location_snapshot_v1',
+    'manual_location_snapshot_v1',
+    'cached_location_snapshot_v1',
+    'prayer_calculation_preferences_v1',
+    'prayer_voice_key',
+    'pre_fajr_reminder_enabled',
+  };
+
+  NotificationPermissionCoordinator(
+      {NativeDialogCoordinator? dialogCoordinator})
+      : _dialogCoordinator = dialogCoordinator ?? NativeDialogCoordinator();
+
+  static const permissionAttemptedKey = 'notification_permission_attempted_v1';
+
+  final NativeDialogCoordinator _dialogCoordinator;
+  Future<bool>? _launchOperation;
+  bool _launchEvaluated = false;
+
+  Future<void> waitUntilLaunchRequestSettles() async {
+    await _launchOperation;
+  }
+
+  Future<bool> requestAtFirstLaunch({
+    Future<void> Function()? waitUntilReady,
+    required Future<bool> Function() notificationsEnabled,
+    required Future<bool> Function() requestPermissions,
+    required Future<void> Function() onGranted,
+  }) {
+    final active = _launchOperation;
+    if (active != null) return active;
+    if (_launchEvaluated) return Future<bool>.value(false);
+
+    _launchEvaluated = true;
+    final operation = _requestAtFirstLaunch(
+      waitUntilReady: waitUntilReady,
+      notificationsEnabled: notificationsEnabled,
+      requestPermissions: requestPermissions,
+      onGranted: onGranted,
+    );
+    _launchOperation = operation;
+    unawaited(operation.whenComplete(() {
+      if (identical(_launchOperation, operation)) _launchOperation = null;
+    }));
+    return operation;
+  }
+
+  Future<bool> _requestAtFirstLaunch({
+    Future<void> Function()? waitUntilReady,
+    required Future<bool> Function() notificationsEnabled,
+    required Future<bool> Function() requestPermissions,
+    required Future<void> Function() onGranted,
+  }) async {
+    var requestedNativePermission = false;
+    final granted = await _dialogCoordinator.run(() async {
+      SharedPreferences? preferences;
+      var hasExistingInstallEvidence = false;
+      var requestAlreadyHandled = false;
+      try {
+        preferences = await SharedPreferences.getInstance();
+        requestAlreadyHandled =
+            preferences.getBool(permissionAttemptedKey) ?? false;
+        hasExistingInstallEvidence = preferences.getKeys().any(
+              _legacyInstallEvidenceKeys.contains,
+            );
+      } catch (error) {
+        developer.log('Notification permission history unavailable: $error');
+      }
+
+      if (requestAlreadyHandled) return false;
+
+      if (hasExistingInstallEvidence) {
+        await _markHandled(preferences);
+        return false;
+      }
+
+      try {
+        if (await notificationsEnabled()) {
+          await _markHandled(preferences);
+          return true;
+        }
+      } catch (error) {
+        developer.log('Notification authorization check failed: $error');
+      }
+
+      try {
+        await waitUntilReady?.call();
+        // Recheck just before showing native UI. The shared dialog gate keeps
+        // delayed UMP forms and other permission prompts mutually exclusive.
+        if (await notificationsEnabled()) {
+          await _markHandled(preferences);
+          return true;
+        }
+
+        // Persist before opening native UI so a process interruption cannot
+        // cause the app to ask again on every subsequent launch.
+        await _markHandled(preferences);
+        requestedNativePermission = true;
+        final requested = await requestPermissions();
+        return requested || await notificationsEnabled();
+      } catch (error, stackTrace) {
+        developer.log(
+          'First-launch notification authorization failed: $error',
+          stackTrace: stackTrace,
+        );
+        return false;
+      }
+    });
+    if (granted && requestedNativePermission) await onGranted();
+    return granted;
+  }
+
+  Future<void> _markHandled(SharedPreferences? preferences) async {
+    try {
+      await preferences?.setBool(permissionAttemptedKey, true);
+    } catch (error) {
+      developer
+          .log('Could not persist notification permission history: $error');
+    }
+  }
+}

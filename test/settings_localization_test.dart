@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -6,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:prayer_times_app/core/theme/salat_design_tokens.dart';
+import 'package:prayer_times_app/core/services/notification_permission_coordinator.dart';
 import 'package:prayer_times_app/data/repositories/prayer_calculation_settings_repository.dart';
 import 'package:prayer_times_app/data/services/notification_service.dart';
 import 'package:prayer_times_app/data/services/prayer_calculation.dart';
@@ -15,19 +17,37 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 class _Permissions extends NotificationService {
   _Permissions(this.notifications, this.exact);
-  final bool notifications;
+  bool notifications;
   bool exact;
   int exactAccessRequests = 0;
+  bool grantExactRequest = true;
+  int notificationPermissionRequests = 0;
+  int notificationSettingsOpens = 0;
+  bool grantNotificationRequest = true;
   @override
   Future<bool> areNotificationsEnabled() async => notifications;
   @override
   Future<bool> canScheduleExactAlarms() async => exact;
 
   @override
+  Future<bool> requestPermissions() async {
+    notificationPermissionRequests++;
+    notifications = grantNotificationRequest;
+    return notifications;
+  }
+
+  @override
+  Future<bool> openNotificationSettings() async {
+    notificationSettingsOpens++;
+    notifications = true;
+    return true;
+  }
+
+  @override
   Future<bool> requestExactAlarmsPermission() async {
     exactAccessRequests++;
-    exact = true;
-    return true;
+    exact = grantExactRequest;
+    return exact;
   }
 }
 
@@ -157,16 +177,21 @@ void main() {
       testWidgets('$language permission dialog $permissions', (tester) async {
         final l10n = await _open(tester, language,
             notifications: permissions.$1, exact: permissions.$2);
-        expect(find.text(l10n.settingsPermissionsTitle), findsOneWidget);
-        final message = !permissions.$1 && !permissions.$2
-            ? l10n.settingsPermissionsBothBody
-            : !permissions.$1
-                ? l10n.settingsPermissionsNotificationsBody
-                : l10n.settingsPermissionsExactBody;
-        expect(find.text(message), findsOneWidget);
-        await tester.tap(find.text(l10n.settingsOkay));
-        await tester.pumpAndSettle();
-        expect(find.byType(AlertDialog), findsNothing);
+        if (permissions.$2) {
+          expect(find.byType(AlertDialog), findsNothing);
+        } else {
+          expect(find.text(l10n.settingsPermissionsTitle), findsOneWidget);
+          expect(find.text(l10n.settingsPermissionsExactBody), findsOneWidget);
+          expect(find.text(l10n.settingsPermissionActivate), findsOneWidget);
+          expect(find.text(l10n.settingsPermissionLater), findsOneWidget);
+          await tester.tap(find.text(l10n.settingsPermissionLater));
+          await tester.pumpAndSettle();
+          expect(find.byType(AlertDialog), findsNothing);
+        }
+        if (!permissions.$1) {
+          expect(find.byKey(const ValueKey('settings-notification-access')),
+              findsOneWidget);
+        }
         expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
       });
     }
@@ -177,7 +202,7 @@ void main() {
     final service = _Permissions(true, false);
     final l10n = await _open(tester, 'en', notificationService: service);
     expect(service.exactAccessRequests, 0);
-    await tester.tap(find.text(l10n.settingsOkay));
+    await tester.tap(find.text(l10n.settingsPermissionLater));
     await tester.pumpAndSettle();
 
     final action = find.byKey(const ValueKey('settings-exact-alarm-access'));
@@ -189,5 +214,94 @@ void main() {
     expect(service.exactAccessRequests, 1);
     expect(find.byKey(const ValueKey('settings-exact-alarm-access')),
         findsNothing);
+    expect(find.byType(AlertDialog), findsNothing,
+        reason: 'returning without another permission prompt must not loop');
+  });
+
+  testWidgets('exact alarm explanation waits for launch notification request',
+      (tester) async {
+    final service = _Permissions(false, false)
+      ..grantNotificationRequest = false;
+    final coordinator = NotificationPermissionCoordinator();
+    final appReady = Completer<void>();
+    final launchRequest = coordinator.requestAtFirstLaunch(
+      waitUntilReady: () => appReady.future,
+      notificationsEnabled: service.areNotificationsEnabled,
+      requestPermissions: service.requestPermissions,
+      onGranted: () async {},
+    );
+    await tester.pump();
+
+    tester.view.physicalSize = const Size(1000, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        notificationServiceProvider.overrideWithValue(service),
+        notificationPermissionCoordinatorProvider
+            .overrideWithValue(coordinator),
+      ],
+      child: MaterialApp(
+        locale: const Locale('en'),
+        supportedLocales: AppLocalizations.supportedLocales,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        home: const AppSettingsPage(),
+      ),
+    ));
+    await tester.pump();
+    expect(find.byType(AlertDialog), findsNothing,
+        reason:
+            'exact alarm UI waits while the native notification request is pending');
+    expect(service.notificationPermissionRequests, 0);
+
+    appReady.complete();
+    await launchRequest;
+    await tester.pumpAndSettle();
+    expect(service.notificationPermissionRequests, 1);
+    expect(find.text('Allow exact alarms'), findsOneWidget);
+    expect(find.text('Later'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsOneWidget);
+  });
+
+  testWidgets('denied exact access does not reopen the warning on return',
+      (tester) async {
+    final service = _Permissions(true, false)..grantExactRequest = false;
+    final l10n = await _open(tester, 'ar', notificationService: service);
+    await tester.tap(find.text(l10n.settingsPermissionActivate));
+    await tester.pumpAndSettle();
+    expect(service.exactAccessRequests, 1);
+    expect(find.byType(AlertDialog), findsNothing);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byKey(const ValueKey('settings-exact-alarm-access')),
+        findsOneWidget);
+  });
+
+  testWidgets(
+      'notification access requests once, then offers settings recovery',
+      (tester) async {
+    final service = _Permissions(false, true)..grantNotificationRequest = false;
+    final l10n = await _open(tester, 'ar', notificationService: service);
+    final action = find.byKey(const ValueKey('settings-notification-access'));
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+    expect(service.notificationPermissionRequests, 1);
+    expect(find.text(l10n.settingsNotificationSettingsAction), findsOneWidget);
+
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+    expect(service.notificationPermissionRequests, 1,
+        reason: 'a declined permission must not be requested repeatedly');
+    expect(service.notificationSettingsOpens, 1);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('settings-notification-access')),
+        findsNothing,
+        reason: 'status refresh reflects the change made in system settings');
   });
 }

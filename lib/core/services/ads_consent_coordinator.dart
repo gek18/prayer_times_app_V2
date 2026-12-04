@@ -6,9 +6,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:prayer_times_app/core/config/ad_config.dart';
+import 'package:prayer_times_app/core/services/native_dialog_coordinator.dart';
 
 final adsConsentCoordinatorProvider = Provider<AdsConsentCoordinator>((ref) {
-  final coordinator = AdsConsentCoordinator(platform: GoogleConsentPlatform());
+  final coordinator = AdsConsentCoordinator(
+    platform: GoogleConsentPlatform(
+      dialogCoordinator: ref.read(nativeDialogCoordinatorProvider),
+    ),
+  );
   ref.onDispose(coordinator.dispose);
   return coordinator;
 });
@@ -421,6 +426,7 @@ class GoogleConsentPlatform
         ConsentStatusAwarePlatform,
         RecoverableConsentPlatform {
   GoogleConsentPlatform({
+    NativeDialogCoordinator? dialogCoordinator,
     ConsentInfoUpdateRequest? requestConsentInfoUpdate,
     RequiredConsentFormPresenter? showRequiredConsentForm,
     PrivacyConsentFormPresenter? showPrivacyOptionsForm,
@@ -430,7 +436,8 @@ class GoogleConsentPlatform
     AdsPrivacyConfigurator? configurePrivacyBeforeConsent,
     AdsSdkInitializer? initializeAds,
     this.consentUpdateTimeout = const Duration(seconds: 8),
-  })  : _requestConsentInfoUpdate = requestConsentInfoUpdate ??
+  })  : _dialogCoordinator = dialogCoordinator ?? NativeDialogCoordinator(),
+        _requestConsentInfoUpdate = requestConsentInfoUpdate ??
             ((parameters, onSuccess, onFailure) =>
                 ConsentInformation.instance.requestConsentInfoUpdate(
                   parameters,
@@ -463,17 +470,21 @@ class GoogleConsentPlatform
   final AdsPrivacyConfigurator _configurePrivacyBeforeConsent;
   final AdsSdkInitializer _initializeAds;
   final Duration consentUpdateTimeout;
-  Future<void>? _activeNativeOperation;
-  Completer<void>? _operationReleased;
+  final NativeDialogCoordinator _dialogCoordinator;
+  Future<void>? _consentRefreshOperation;
   Future<void>? _privacyOptionsOperation;
   VoidCallback? _nativeConsentStateChangedCallback;
   bool _nativeFormActive = false;
   bool _requiredConsentFormAttempted = false;
+  int _consentUpdateGeneration = 0;
+  int? _queuedRequiredFormGeneration;
   bool _disposed = false;
 
   @override
   bool get nativeConsentFormActive =>
-      _nativeFormActive || _privacyOptionsOperation != null;
+      _nativeFormActive ||
+      _queuedRequiredFormGeneration != null ||
+      _privacyOptionsOperation != null;
 
   @override
   void setNativeConsentStateChangedCallback(void Function()? callback) {
@@ -493,17 +504,57 @@ class GoogleConsentPlatform
   @override
   Future<void> refreshConsentAndShowRequiredForm() async {
     if (_disposed) return;
-    final activeOperation = _privacyOptionsOperation ?? _activeNativeOperation;
-    final operation =
-        activeOperation ?? _startNativeOperation(_runConsentRefreshAndForm);
-    await operation.timeout(consentUpdateTimeout);
+    final privacyOperation = _privacyOptionsOperation;
+    if (privacyOperation != null) {
+      await privacyOperation.timeout(consentUpdateTimeout);
+      return;
+    }
+
+    final existing = _consentRefreshOperation;
+    if (existing != null) {
+      await existing.timeout(consentUpdateTimeout);
+      return;
+    }
+
+    final generation = ++_consentUpdateGeneration;
+    final operation = _runConsentRefreshAndForm(generation);
+    _consentRefreshOperation = operation;
+    operation.then<void>(
+      (_) => _clearConsentRefresh(operation),
+      onError: (Object error, StackTrace stackTrace) =>
+          _clearConsentRefresh(operation),
+    );
+    try {
+      await operation.timeout(consentUpdateTimeout);
+    } on TimeoutException {
+      final formIsActuallyPresented =
+          _nativeFormActive && _requiredConsentFormAttempted;
+      if (!formIsActuallyPresented &&
+          identical(_consentRefreshOperation, operation)) {
+        _consentRefreshOperation = null;
+        if (_consentUpdateGeneration == generation) {
+          _consentUpdateGeneration++;
+        }
+        if (_queuedRequiredFormGeneration == generation) {
+          _queuedRequiredFormGeneration = null;
+          _notifyNativeConsentStateChanged();
+        }
+      }
+      rethrow;
+    }
+  }
+
+  void _clearConsentRefresh(Future<void> operation) {
+    if (identical(_consentRefreshOperation, operation)) {
+      _consentRefreshOperation = null;
+    }
   }
 
   @override
   Future<void> refreshConsentForRecovery() =>
       refreshConsentAndShowRequiredForm();
 
-  Future<void> _runConsentRefreshAndForm() {
+  Future<void> _runConsentRefreshAndForm(int generation) {
     final update = Completer<void>();
     var updateCallbackReceived = false;
     try {
@@ -512,15 +563,23 @@ class GoogleConsentPlatform
         () {
           if (updateCallbackReceived || update.isCompleted) return;
           updateCallbackReceived = true;
+          if (generation != _consentUpdateGeneration) {
+            update.complete();
+            return;
+          }
           if (_disposed) {
             update.completeError(StateError('Consent platform disposed'));
             return;
           }
-          unawaited(_handleConsentInfoUpdate(update));
+          unawaited(_handleConsentInfoUpdate(update, generation));
         },
         (error) {
           if (updateCallbackReceived || update.isCompleted) return;
           updateCallbackReceived = true;
+          if (generation != _consentUpdateGeneration) {
+            update.complete();
+            return;
+          }
           developer.log('[UMP] consent information update failed');
           if (!update.isCompleted) {
             update.completeError(StateError(error.message));
@@ -535,7 +594,10 @@ class GoogleConsentPlatform
     return update.future;
   }
 
-  Future<void> _handleConsentInfoUpdate(Completer<void> update) async {
+  Future<void> _handleConsentInfoUpdate(
+    Completer<void> update,
+    int generation,
+  ) async {
     if (update.isCompleted) return;
     ConsentStatus status;
     try {
@@ -543,23 +605,31 @@ class GoogleConsentPlatform
     } catch (error) {
       status = ConsentStatus.unknown;
     }
-    if (_disposed) {
+    if (_disposed || generation != _consentUpdateGeneration) {
       if (!update.isCompleted) {
-        update.completeError(StateError('Consent platform disposed'));
+        if (_disposed) {
+          update.completeError(StateError('Consent platform disposed'));
+        } else {
+          update.complete();
+        }
       }
       return;
     }
     final shouldPresentForm =
         status == ConsentStatus.required || status == ConsentStatus.unknown;
-    if (!shouldPresentForm || _requiredConsentFormAttempted) {
+    if (!shouldPresentForm ||
+        _requiredConsentFormAttempted ||
+        _queuedRequiredFormGeneration != null) {
       if (!update.isCompleted) update.complete();
       return;
     }
-    _requiredConsentFormAttempted = true;
+    _queuedRequiredFormGeneration = generation;
+    _notifyNativeConsentStateChanged();
     _presentNativeForm(
       _showRequiredConsentForm,
       update,
       '[UMP] consent form failed',
+      consentGeneration: generation,
     );
   }
 
@@ -582,10 +652,7 @@ class GoogleConsentPlatform
     final existing = _privacyOptionsOperation;
     if (existing != null) return existing.timeout(consentUpdateTimeout);
 
-    final active = _activeNativeOperation;
-    final operation = active == null
-        ? _startNativeOperation(_runPrivacyOptionsForm)
-        : _runPrivacyOptionsAfter();
+    final operation = _runPrivacyOptionsForm();
     _privacyOptionsOperation = operation;
     _notifyNativeConsentStateChanged();
     operation.then<void>(
@@ -600,18 +667,6 @@ class GoogleConsentPlatform
   @override
   Future<void> initializeAds() => _initializeAds();
 
-  Future<void> _runPrivacyOptionsAfter() async {
-    final released = _operationReleased;
-    if (released != null) await released.future;
-    while (_activeNativeOperation != null) {
-      final nextRelease = _operationReleased;
-      if (nextRelease != null) await nextRelease.future;
-    }
-    if (_disposed) return;
-    final operation = _startNativeOperation(_runPrivacyOptionsForm);
-    await operation;
-  }
-
   Future<void> _runPrivacyOptionsForm() {
     final completed = Completer<void>();
     _presentNativeForm(
@@ -622,67 +677,61 @@ class GoogleConsentPlatform
     return completed.future;
   }
 
-  void _presentNativeForm(
-    PrivacyConsentFormPresenter present,
-    Completer<void> completed,
-    String errorLog,
-  ) {
+  void _presentNativeForm(PrivacyConsentFormPresenter present,
+      Completer<void> completed, String errorLog,
+      {int? consentGeneration}) {
     if (completed.isCompleted) return;
-    _setNativeFormActive(true);
-    var callbackCompleted = false;
-    try {
-      present((error) {
-        if (callbackCompleted) return;
-        callbackCompleted = true;
-        _setNativeFormActive(false);
-        if (error == null) {
-          completed.complete();
-        } else {
-          developer.log('$errorLog test_mode=${AdConfig.testMode}');
-          completed.completeError(StateError(error.message));
+    unawaited(_dialogCoordinator.run(() async {
+      if (_disposed || completed.isCompleted) return;
+      if (consentGeneration != null) {
+        if (consentGeneration != _consentUpdateGeneration ||
+            _requiredConsentFormAttempted) {
+          if (_queuedRequiredFormGeneration == consentGeneration) {
+            _queuedRequiredFormGeneration = null;
+            _notifyNativeConsentStateChanged();
+          }
+          return;
         }
-      });
-    } catch (error) {
-      if (!callbackCompleted) {
-        callbackCompleted = true;
-        _setNativeFormActive(false);
-        completed.completeError(error);
+        if (_queuedRequiredFormGeneration == consentGeneration) {
+          _queuedRequiredFormGeneration = null;
+          _notifyNativeConsentStateChanged();
+        }
+        _requiredConsentFormAttempted = true;
       }
-    }
-  }
 
-  Future<void> _startNativeOperation(Future<void> Function() run) {
-    final completed = Completer<void>();
-    final operation = completed.future;
-    final released = Completer<void>();
-    _activeNativeOperation = operation;
-    _operationReleased = released;
-    Future<void>.sync(run).then<void>(
+      final formCompleted = Completer<void>();
+      _setNativeFormActive(true);
+      var callbackCompleted = false;
+      try {
+        present((error) {
+          if (callbackCompleted) return;
+          callbackCompleted = true;
+          _setNativeFormActive(false);
+          if (error == null) {
+            if (!formCompleted.isCompleted) formCompleted.complete();
+          } else {
+            developer.log('$errorLog test_mode=${AdConfig.testMode}');
+            if (!formCompleted.isCompleted) {
+              formCompleted.completeError(StateError(error.message));
+            }
+          }
+        });
+      } catch (error) {
+        if (!callbackCompleted) {
+          callbackCompleted = true;
+          _setNativeFormActive(false);
+          if (!formCompleted.isCompleted) formCompleted.completeError(error);
+        }
+      }
+      await formCompleted.future;
+    }).then<void>(
       (_) {
         if (!completed.isCompleted) completed.complete();
       },
       onError: (Object error, StackTrace stackTrace) {
         if (!completed.isCompleted) completed.completeError(error, stackTrace);
       },
-    );
-    operation.then<void>(
-      (_) => _releaseNativeOperation(operation, released),
-      onError: (Object error, StackTrace stackTrace) {
-        _releaseNativeOperation(operation, released);
-      },
-    );
-    return operation;
-  }
-
-  void _releaseNativeOperation(
-    Future<void> operation,
-    Completer<void> released,
-  ) {
-    if (!identical(_activeNativeOperation, operation)) return;
-    _activeNativeOperation = null;
-    _operationReleased = null;
-    if (!released.isCompleted) released.complete();
-    _notifyNativeConsentStateChanged();
+    ));
   }
 
   void _finishPrivacyOptionsOperation(Future<void> operation) {

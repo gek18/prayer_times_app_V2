@@ -35,6 +35,7 @@ class _CaptureLocationRepository extends LocationRepository {
     double? oldLat,
     double? oldLon,
     bool forceFresh = false,
+    bool requestPermission = true,
   }) async =>
       _location;
 }

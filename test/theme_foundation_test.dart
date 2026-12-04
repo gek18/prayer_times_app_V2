@@ -13,6 +13,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:prayer_times_app/core/services/interstitial_ad_manager.dart';
+import 'package:prayer_times_app/core/services/notification_permission_coordinator.dart';
 import 'package:prayer_times_app/core/theme/appearance_controller.dart';
 import 'package:prayer_times_app/core/theme/appearance_preference.dart';
 import 'package:prayer_times_app/core/theme/salat_design_tokens.dart';
@@ -42,7 +43,10 @@ class _Locations extends FakeLocationRepository {
 
   @override
   Future<LocationData> resolveCurrentLocation(
-      {double? oldLat, double? oldLon, bool forceFresh = false}) async {
+      {double? oldLat,
+      double? oldLon,
+      bool forceFresh = false,
+      bool requestPermission = true}) async {
     resolutions++;
     return location;
   }
@@ -312,8 +316,10 @@ void main() {
             (await SharedPreferences.getInstance())
                 .get(SharedPreferencesAppearanceStore.key),
             'system');
-        expect((await SharedPreferences.getInstance()).getKeys(),
-            {SharedPreferencesAppearanceStore.key});
+        expect((await SharedPreferences.getInstance()).getKeys(), {
+          SharedPreferencesAppearanceStore.key,
+          NotificationPermissionCoordinator.permissionAttemptedKey,
+        });
         expect(permissions.checks, checkCount);
       }
       expect(vm.dayResult, same(day));
@@ -436,7 +442,10 @@ void main() {
     await _pump(tester);
     expect(find.byType(HomePage), findsOneWidget);
     expect(c.preference, AppearancePreference.light);
-    expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
+    expect(
+      (await SharedPreferences.getInstance()).getKeys(),
+      {NotificationPermissionCoordinator.permissionAttemptedKey},
+    );
     await _captureAppearance(tester, 'runtime-home-light');
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();

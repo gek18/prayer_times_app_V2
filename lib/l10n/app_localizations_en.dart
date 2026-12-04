@@ -166,6 +166,27 @@ class AppLocalizationsEn extends AppLocalizations {
   String get locationCurrentConfirmAction => 'Find and preview';
 
   @override
+  String get locationCurrentCancel => 'Cancel';
+
+  @override
+  String get locationPermissionDenied =>
+      'Location access was denied. You can choose a city manually or try again.';
+
+  @override
+  String get locationPermissionPermanentlyDenied =>
+      'Location access is blocked in system settings. You can choose a city manually or change the app permission.';
+
+  @override
+  String get locationServicesDisabled =>
+      'Location services are turned off. You can choose a city manually or turn them on in settings.';
+
+  @override
+  String get locationOpenAppSettings => 'Open app settings';
+
+  @override
+  String get locationOpenServicesSettings => 'Open location settings';
+
+  @override
   String get locationCancel => 'Cancel';
 
   @override
@@ -609,6 +630,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsExactAlarmAccessAction => 'Allow exact alarms';
 
   @override
+  String get settingsPermissionActivate => 'Enable permission';
+
+  @override
+  String get settingsPermissionLater => 'Later';
+
+  @override
+  String get settingsNotificationAccessAction => 'Enable notifications';
+
+  @override
+  String get settingsNotificationSettingsAction => 'Open notification settings';
+
+  @override
+  String get settingsNotificationAccessSummary =>
+      'Allow prayer-time alerts and reminders.';
+
+  @override
   String get settingsAdvancedCalculation => 'Advanced calculation settings';
 
   @override
@@ -758,6 +795,20 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get qiblaPermissionFailure =>
       'Could not check location access. Try again.';
+
+  @override
+  String get qiblaPermissionPermanentlyDenied =>
+      'Location access is blocked in system settings. Open app settings to allow Qibla direction.';
+
+  @override
+  String get qiblaLocationServicesDisabled =>
+      'Turn on location services to calculate Qibla direction.';
+
+  @override
+  String get qiblaOpenAppSettings => 'Open app settings';
+
+  @override
+  String get qiblaOpenLocationSettings => 'Open location settings';
 
   @override
   String get qiblaSensorUnsupported =>

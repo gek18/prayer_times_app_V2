@@ -1,3 +1,7 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prayer_times_app/data/repositories/location_repository.dart';
 import 'package:prayer_times_app/data/repositories/prayer_calculation_settings_repository.dart';
@@ -21,6 +25,8 @@ class FakeLocationRepository extends LocationRepository {
             );
 
   final LocationData location;
+  Completer<LocationData>? pendingCurrent;
+  final permissionRequests = <bool>[];
 
   @override
   Future<LocationData?> loadCachedLocation() async => location;
@@ -30,8 +36,13 @@ class FakeLocationRepository extends LocationRepository {
     double? oldLat,
     double? oldLon,
     bool forceFresh = false,
-  }) async =>
-      location;
+    bool requestPermission = true,
+  }) async {
+    permissionRequests.add(requestPermission);
+    final pending = pendingCurrent;
+    if (pending != null) return pending.future;
+    return location;
+  }
 }
 
 class FakePrayerNotifications implements PrayerNotificationScheduler {
@@ -217,6 +228,48 @@ void main() {
     expect(notifications.scheduledCoordinates.length, greaterThan(syncsBefore));
     await tester.pump(const Duration(milliseconds: 1));
     viewModel.dispose();
+  });
+
+  testWidgets('permission recovery and overlapping resume share one refresh',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    const timezoneChannel = MethodChannel('flutter_timezone');
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(
+      timezoneChannel,
+      (call) async => 'Europe/Istanbul',
+    );
+    final location = FakeLocationRepository();
+    final notifications = FakePrayerNotifications();
+    final viewModel = PrayerViewModel(
+      location,
+      notifications,
+      now: () => DateTime(2026, 6, 1, 12),
+    );
+    for (var i = 0; i < 20 && viewModel.prayerTimes == null; i++) {
+      await tester.pump();
+    }
+    final before = notifications.scheduledCoordinates.length;
+    location.permissionRequests.clear();
+    location.pendingCurrent = Completer<LocationData>();
+
+    final permissionRefresh = viewModel.refreshAfterPermissionChange();
+    await tester.pump();
+    viewModel.didChangeAppLifecycleState(AppLifecycleState.resumed);
+    final overlappingPermissionRefresh =
+        viewModel.refreshAfterPermissionChange();
+    await tester.pump();
+    expect(notifications.scheduledCoordinates.length, before);
+
+    location.pendingCurrent!.complete(location.location);
+    await tester.pump();
+    await Future.wait([permissionRefresh, overlappingPermissionRefresh]);
+
+    expect(notifications.scheduledCoordinates.length, before + 1);
+    expect(location.permissionRequests, [false]);
+    viewModel.dispose();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(timezoneChannel, null);
   });
 
   testWidgets('Ramadan countdown uses the displayed Saudi Isha instant',

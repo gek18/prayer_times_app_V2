@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -39,6 +41,7 @@ class _DetailsLocationRepository extends LocationRepository {
     double? oldLat,
     double? oldLon,
     bool forceFresh = false,
+    bool requestPermission = true,
   }) async =>
       _location;
 }
@@ -58,6 +61,23 @@ class _DetailsNotificationScheduler implements PrayerNotificationScheduler {
 class _DetailsNotificationService extends NotificationService {
   @override
   Future<bool> requestPermissions() async => false;
+
+  @override
+  Future<void> scheduleAllNotifications(PrayerCoordinates coordinates) async {}
+}
+
+class _PendingNotificationService extends NotificationService {
+  final requestResult = Completer<bool>();
+  int requestCount = 0;
+
+  @override
+  Future<bool> areNotificationsEnabled() async => false;
+
+  @override
+  Future<bool> requestPermissions() {
+    requestCount++;
+    return requestResult.future;
+  }
 
   @override
   Future<void> scheduleAllNotifications(PrayerCoordinates coordinates) async {}
@@ -476,6 +496,48 @@ void main() {
 
     // This test supplies the provider's manager, so it owns its disposal.
     // Dispose before the widget-test binding checks for pending fake timers.
+    manager.dispose();
+  });
+
+  testWidgets(
+      'Home requests notification permission before ads readiness and '
+      'tolerates disposal during the native request', (tester) async {
+    final adReadiness = Completer<bool>();
+    final manager = InterstitialAdManager(
+      readiness: adReadiness.future,
+      loader: _UnusedInterstitialLoader(),
+      adUnitId: null,
+    );
+    final service = _PendingNotificationService();
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          locationRepositoryProvider
+              .overrideWithValue(_DetailsLocationRepository()),
+          notificationServiceProvider.overrideWithValue(service),
+          interstitialAdManagerProvider.overrideWithValue(manager),
+        ],
+        child: _localizedApp(const HomePage()),
+      ),
+    );
+    await tester.pump();
+    for (var attempt = 0;
+        attempt < 10 && service.requestCount == 0;
+        attempt++) {
+      await tester.pump();
+    }
+    expect(service.requestCount, 1,
+        reason: 'the notification request is independent of ad readiness');
+    expect(adReadiness.isCompleted, isFalse);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    service.requestResult.complete(true);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+
+    adReadiness.complete(false);
+    await tester.pump();
     manager.dispose();
   });
 }

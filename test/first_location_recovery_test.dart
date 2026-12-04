@@ -29,13 +29,18 @@ class RecoveryRepository extends LocationRepository {
   LocationData? gps;
   String? failure;
   int writes = 0;
+  int currentLocationRequests = 0;
   Completer<void>? persistence;
   Completer<LocationData>? pendingGps;
   @override
   Future<LocationData?> loadCachedLocation() async => null;
   @override
   Future<LocationData> resolveCurrentLocation(
-      {double? oldLat, double? oldLon, bool forceFresh = false}) async {
+      {double? oldLat,
+      double? oldLon,
+      bool forceFresh = false,
+      bool requestPermission = true}) async {
+    currentLocationRequests++;
     if (pendingGps != null) return pendingGps!.future;
     if (gps != null) return gps!;
     throw StateError('GPS permission denied');
@@ -57,9 +62,14 @@ class RecoveryRepository extends LocationRepository {
 
 class RecoveryNotifications implements PrayerNotificationScheduler {
   int schedules = 0;
+  int permissionRequests = 0;
   bool fail = false;
   @override
-  Future<bool> requestPermissions() async => false;
+  Future<bool> requestPermissions() async {
+    permissionRequests++;
+    return false;
+  }
+
   @override
   Future<void> scheduleAllNotifications(PrayerCoordinates coordinates) async {
     schedules++;
@@ -106,15 +116,21 @@ void main() {
       'D06 no cache and denied GPS permits manual first-location review',
       (tester) async {
     SharedPreferences.setMockInitialValues({});
-    final vm = PrayerViewModel(RecoveryRepository(), RecoveryNotifications(),
+    final repository = RecoveryRepository();
+    final notifications = RecoveryNotifications();
+    final vm = PrayerViewModel(repository, notifications,
         now: () => DateTime.utc(2026, 1, 1, 12),
         loadSettings: () async => const PrayerCalculationPreferences());
     activeModels.add(vm);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 1));
     expect(vm.dayResult, isNull);
+    expect(vm.isLoading, isFalse);
+    expect(repository.currentLocationRequests, 0);
+    expect(notifications.permissionRequests, 0);
     final candidates = await vm.resolveManualLocationCandidates('Paris');
     await expectLater(vm.prepareLocationImpact(candidates.single), completes);
+    expect(repository.currentLocationRequests, 0);
   });
   recoveryTest('GPS retry prepares and confirms first automatic location',
       (tester) async {
@@ -218,7 +234,7 @@ void main() {
   }
 
   recoveryTest(
-      'automatic refresh wins while first review is open and requires comparison',
+      'resume before first location review does not request GPS automatically',
       (tester) async {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(const MethodChannel('flutter_timezone'),
@@ -231,24 +247,15 @@ void main() {
     final n = RecoveryNotifications();
     final vm = await initialize(tester, repo, n);
     final first = await vm.prepareLocationImpact(candidate);
-    repo.pendingGps = Completer<LocationData>();
     vm.didChangeAppLifecycleState(AppLifecycleState.resumed);
     await tester.pump();
-    final confirm = vm.applyLocationImpact(first);
-    await tester.pump();
+    expect(repo.currentLocationRequests, 0);
     expect(repo.writes, 0);
-    repo.pendingGps!.complete(gpsCandidate);
-    await tester.pump();
-    final result = await confirm;
-    expect(result.status, LocationImpactApplyStatus.reviewRequired);
-    expect(vm.city, gpsCandidate.city);
-    expect(repo.writes, 1);
-    expect(result.updatedPreview!.isFirstLocation, isFalse);
-    expect(result.updatedPreview!.currentLocation!.city, gpsCandidate.city);
-    expect((await vm.applyLocationImpact(result.updatedPreview!)).status,
-        LocationImpactApplyStatus.applied);
+    final result = await vm.applyLocationImpact(first);
+    expect(result.status, LocationImpactApplyStatus.applied);
     expect(vm.city, candidate.city);
-    expect(repo.writes, 2);
+    expect(repo.writes, 1);
+    expect(repo.currentLocationRequests, 0);
   });
 
   recoveryTest('duplicate and competing first confirmations cannot both commit',

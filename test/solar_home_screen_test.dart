@@ -28,6 +28,7 @@ class _HomeLocationRepository extends LocationRepository {
     double? oldLat,
     double? oldLon,
     bool forceFresh = false,
+    bool requestPermission = true,
   }) async =>
       _location;
 }
@@ -48,6 +49,7 @@ class _UnavailableHomeLocationRepository extends LocationRepository {
     double? oldLat,
     double? oldLon,
     bool forceFresh = false,
+    bool requestPermission = true,
   }) async =>
       throw StateError('No current location in the deterministic fixture.');
 }

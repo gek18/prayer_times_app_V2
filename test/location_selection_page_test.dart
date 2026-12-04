@@ -96,6 +96,7 @@ class _LocationRepository extends LocationRepository {
     double? oldLat,
     double? oldLon,
     bool forceFresh = false,
+    bool requestPermission = true,
   }) async {
     if (!forceFresh) return applied;
     currentResolutions++;
@@ -212,6 +213,14 @@ Future<void> _openSearch(WidgetTester tester) async {
   await tester.tap(chooseCity);
   await tester.pumpAndSettle();
   expect(find.byType(LocationCitySearchPage), findsOneWidget);
+}
+
+Future<void> _requestCurrentLocation(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey<String>('location-use-current')));
+  await tester.pumpAndSettle();
+  await tester
+      .tap(find.byKey(const ValueKey<String>('location-current-confirm')));
+  await tester.pumpAndSettle();
 }
 
 Future<void> _searchAndSelect(
@@ -356,9 +365,7 @@ void main() {
       ..failCurrentResolution = true;
     final h = await _pumpOverview(tester, repository: repo);
     repo.failCurrentResolution = false;
-    await tester
-        .tap(find.byKey(const ValueKey<String>('location-use-current')));
-    await tester.pumpAndSettle();
+    await _requestCurrentLocation(tester);
     expect(find.byType(LocationImpactReviewPage), findsOneWidget);
     expect(repo.persistCalls, 0);
     await tester.ensureVisible(
@@ -468,6 +475,9 @@ void main() {
     repo.pendingCurrent = Completer<LocationData>();
     await tester
         .tap(find.byKey(const ValueKey<String>('location-use-current')));
+    await tester.pumpAndSettle();
+    await tester
+        .tap(find.byKey(const ValueKey<String>('location-current-confirm')));
     await tester.pump();
     await tester.pumpWidget(const SizedBox.shrink());
     repo.pendingCurrent!.complete(_ankara);
@@ -744,9 +754,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     final harness = await _pumpOverview(tester);
     final schedules = harness.notifications.schedules;
-    await tester
-        .tap(find.byKey(const ValueKey<String>('location-use-current')));
-    await tester.pumpAndSettle();
+    await _requestCurrentLocation(tester);
     expect(harness.repository.currentResolutions, 1);
     expect(find.byType(LocationImpactReviewPage), findsOneWidget);
     expect(harness.repository.persistCalls, 0);
@@ -763,9 +771,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     final repository = _LocationRepository()..failCurrentResolution = true;
     final harness = await _pumpOverview(tester, repository: repository);
-    await tester
-        .tap(find.byKey(const ValueKey<String>('location-use-current')));
-    await tester.pumpAndSettle();
+    await _requestCurrentLocation(tester);
     expect(find.textContaining('تعذر تحديد الموقع الحالي'), findsOneWidget);
     expect(repository.persistCalls, 0);
     await _dispose(tester, harness);
@@ -774,9 +780,7 @@ void main() {
     final invalid = _LocationRepository()
       ..failPreparationByInvalidCandidate = true;
     final second = await _pumpOverview(tester, repository: invalid);
-    await tester
-        .tap(find.byKey(const ValueKey<String>('location-use-current')));
-    await tester.pumpAndSettle();
+    await _requestCurrentLocation(tester);
     expect(find.textContaining('تعذر إعداد مقارنة موثوقة'), findsOneWidget);
     expect(invalid.persistCalls, 0);
     expect(second.viewModel.city, _istanbul.city);

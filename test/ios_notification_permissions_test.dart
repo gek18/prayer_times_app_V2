@@ -21,6 +21,67 @@ NotificationsEnabledOptions _status({
 }
 
 void main() {
+  group('native notification authorization request platform routing', () {
+    test('Android uses the Android runtime permission request', () async {
+      var androidRequests = 0;
+      var appleRequests = 0;
+      final result = await dispatchNotificationPermissionRequest(
+        isAndroid: true,
+        isIOS: false,
+        isMacOS: false,
+        requestAndroid: () async {
+          androidRequests++;
+          return true;
+        },
+        requestIOS: () async {
+          appleRequests++;
+          return false;
+        },
+        requestMacOS: () async => false,
+      );
+
+      expect(result, isTrue);
+      expect(androidRequests, 1);
+      expect(appleRequests, 0);
+    });
+
+    test('iOS requests alert, badge and sound authorization path', () async {
+      var androidRequests = 0;
+      var iosRequests = 0;
+      final result = await dispatchNotificationPermissionRequest(
+        isAndroid: false,
+        isIOS: true,
+        isMacOS: false,
+        requestAndroid: () async {
+          androidRequests++;
+          return true;
+        },
+        requestIOS: () async {
+          iosRequests++;
+          return false;
+        },
+        requestMacOS: () async => true,
+      );
+
+      expect(result, isFalse);
+      expect(androidRequests, 0);
+      expect(iosRequests, 1);
+    });
+
+    test('a missing Android plugin response retains Android allowed default',
+        () async {
+      final result = await dispatchNotificationPermissionRequest(
+        isAndroid: true,
+        isIOS: false,
+        isMacOS: false,
+        requestAndroid: () async => null,
+        requestIOS: () async => false,
+        requestMacOS: () async => false,
+      );
+      expect(result, isTrue);
+    });
+  });
+
   group('iOS notification permission status', () {
     test('accepts authorized notifications', () {
       expect(

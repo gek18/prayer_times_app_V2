@@ -85,7 +85,9 @@ class SolarHomeScreen extends StatelessWidget {
                               SizedBox(height: tokens.space4),
                             ],
                             _HomeHeader(
-                              city: state.city,
+                              city: displayedDay == null
+                                  ? l10n.locationNotAvailable
+                                  : state.city,
                               onSelectLocation: onSelectLocation,
                               onOpenSettings: onOpenSettings,
                             ),

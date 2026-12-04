@@ -111,7 +111,7 @@ class _Locations extends FakeLocationRepository {
   Future<LocationData?> loadCachedLocation() async => applied ?? location;
   @override
   Future<LocationData> resolveCurrentLocation(
-          {double? oldLat, double? oldLon, bool forceFresh = false}) async =>
+          {double? oldLat, double? oldLon, bool forceFresh = false, bool requestPermission = true}) async =>
       applied ?? location;
   @override
   Future<List<LocationData>> resolveManualLocationCandidates(

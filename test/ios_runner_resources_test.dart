@@ -95,7 +95,13 @@ void main() {
         () {
       final info = File('ios/Runner/Info.plist').readAsStringSync();
       expect(info, contains('<key>NSLocationWhenInUseUsageDescription</key>'));
-      expect(info, contains('نحتاج موقعك لحساب مواقيت الصلاة بدقة.'));
+      expect(
+          info,
+          contains(
+              'نستخدم موقعك أثناء استخدام التطبيق لحساب مواقيت الصلاة وتحديد اتجاه القبلة.'));
+      expect(info, contains('<key>NSMotionUsageDescription</key>'));
+      expect(info,
+          contains('نستخدم مستشعرات الحركة للمساعدة في تحديد اتجاه القبلة.'));
       expect(info, isNot(contains('NSLocationAlwaysUsageDescription')));
       expect(info,
           isNot(contains('NSLocationAlwaysAndWhenInUseUsageDescription')));

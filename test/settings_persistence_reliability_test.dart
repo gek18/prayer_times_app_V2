@@ -76,7 +76,10 @@ class ReadLocations extends LocationRepository {
 
   @override
   Future<LocationData> resolveCurrentLocation(
-      {double? oldLat, double? oldLon, bool forceFresh = false}) async {
+      {double? oldLat,
+      double? oldLon,
+      bool forceFresh = false,
+      bool requestPermission = true}) async {
     gpsReads++;
     throw StateError('GPS not expected');
   }
@@ -208,7 +211,7 @@ void main() {
         expect(vm.dayResult!.profile.method, PrayerMethod.egyptian);
         expect(vm.city, 'Istanbul');
         expect(locations.gpsReads, 0);
-        expect(notifications.permissionRequests, 1);
+        expect(notifications.permissionRequests, 0);
         expect(store.writes, isEmpty);
         expect(tester.takeException(), isNull);
       } finally {
@@ -306,7 +309,7 @@ void main() {
       store.data['flutter.${PrayerCalculationSettingsRepository.key}'] = '{}';
       await vm.retryStorageRead();
       expect(vm.storageReadFailed, isFalse);
-      expect(locations.gpsReads, 1);
+      expect(locations.gpsReads, 0);
       expect(vm.isLoading, isFalse);
     } finally {
       vm.dispose();

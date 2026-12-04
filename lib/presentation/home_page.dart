@@ -5,6 +5,9 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import 'package:prayer_times_app/core/config/ad_config.dart';
 import 'package:prayer_times_app/core/services/interstitial_ad_manager.dart';
+import 'package:prayer_times_app/core/services/native_dialog_coordinator.dart';
+import 'package:prayer_times_app/core/services/notification_permission_coordinator.dart';
+import 'package:prayer_times_app/data/services/notification_service.dart';
 import 'package:prayer_times_app/presentation/hisn_page.dart';
 import 'package:prayer_times_app/presentation/qubla_finder.dart';
 import 'package:prayer_times_app/presentation/location_selection_page.dart';
@@ -25,14 +28,42 @@ class _HomePageState extends ConsumerState<HomePage> {
   @override
   void initState() {
     super.initState();
+    // Queue the core permission flow before advertising can present a UMP
+    // form. Ads startup continues independently behind the shared dialog gate.
+    unawaited(_requestInitialNotificationAuthorization());
     unawaited(ref.read(interstitialAdManagerProvider).start());
+  }
+
+  Future<void> _requestInitialNotificationAuthorization() async {
+    final service = ref.read(notificationServiceProvider);
+    await ref
+        .read(notificationPermissionCoordinatorProvider)
+        .requestAtFirstLaunch(
+          waitUntilReady: () async {
+            await WidgetsBinding.instance.endOfFrame;
+          },
+          notificationsEnabled: service.areNotificationsEnabled,
+          requestPermissions: service.requestPermissions,
+          onGranted: () async {
+            if (!mounted) return;
+            await ref
+                .read(prayerViewModelProvider.notifier)
+                .refreshAfterPermissionChange();
+          },
+        );
   }
 
   void _openLocationSelection(PrayerViewModel viewModel) {
     unawaited(
       Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
-          builder: (_) => LocationSelectionPage(viewModel: viewModel),
+          builder: (_) => LocationSelectionPage(
+            viewModel: viewModel,
+            dialogCoordinator: ref.read(nativeDialogCoordinatorProvider),
+            waitForNotificationPermissionFlow: () => ref
+                .read(notificationPermissionCoordinatorProvider)
+                .waitUntilLaunchRequestSettles(),
+          ),
         ),
       ),
     );
@@ -108,7 +139,14 @@ class _HomePageState extends ConsumerState<HomePage> {
       onOpenSettings: () => _openSettings(viewModel),
       onOpenDailyDetails: () => _openDailyPrayerDetails(viewModel),
       onOpenQibla: () => Navigator.of(context).push<void>(
-        MaterialPageRoute<void>(builder: (_) => const QiblaFinder()),
+        MaterialPageRoute<void>(
+          builder: (_) => QiblaFinder(
+            dialogCoordinator: ref.read(nativeDialogCoordinatorProvider),
+            waitForNotificationPermissionFlow: () => ref
+                .read(notificationPermissionCoordinatorProvider)
+                .waitUntilLaunchRequestSettles(),
+          ),
+        ),
       ),
       onOpenHisn: () => _navigateWithInterstitial(
         context,

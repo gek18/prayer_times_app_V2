@@ -6,6 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:prayer_times_app/core/services/ads_consent_coordinator.dart';
 import 'package:prayer_times_app/core/services/foreground_ad_recovery.dart';
 import 'package:prayer_times_app/core/services/interstitial_ad_manager.dart';
+import 'package:prayer_times_app/core/services/native_dialog_coordinator.dart';
+import 'package:prayer_times_app/core/services/notification_permission_coordinator.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -58,6 +61,33 @@ void main() {
       await Future.wait([firstStart, secondStart]);
 
       expect(loader.loadCount, 1);
+    });
+
+    test('notification authorization proceeds while the ad loader is stalled',
+        () async {
+      SharedPreferences.setMockInitialValues({});
+      final loader = _FakeInterstitialAdLoader(deferLoad: true);
+      final manager = _manager(loader);
+      addTearDown(manager.dispose);
+      final adsStartup = manager.start();
+      await Future<void>.delayed(Duration.zero);
+      expect(loader.loadCount, 1);
+
+      final permission = NotificationPermissionCoordinator(
+        dialogCoordinator: NativeDialogCoordinator(),
+      );
+      final granted = await permission
+          .requestAtFirstLaunch(
+            notificationsEnabled: () async => false,
+            requestPermissions: () async => true,
+            onGranted: () async {},
+          )
+          .timeout(const Duration(milliseconds: 100));
+
+      expect(granted, isTrue);
+      expect(loader.loadCompleter!.isCompleted, isFalse);
+      loader.loadCompleter!.complete(null);
+      await adsStartup;
     });
 
     test('navigates immediately when no ad is available', () async {

@@ -175,7 +175,6 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> _operationTail = Future<void>.value();
   final Map<String, Future<void>> _pendingRefreshes = {};
   bool _explicitPending = false;
-  bool _notificationPermissionRequested = false;
   bool _storageReadFailed = false;
   PrayerCoordinates? _settingsRecoveryCoordinates;
 
@@ -213,12 +212,24 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> _refresh(String key, Future<void> Function() action) {
     if (_isDisposed) return Future<void>.value();
-    return _pendingRefreshes.putIfAbsent(
-        key,
-        () => _coordinate(() async {
-              _pendingRefreshes.remove(key);
-              if (!_isDisposed) await action();
-            }));
+    final pending = _pendingRefreshes[key];
+    if (pending != null) return pending;
+
+    final refresh = _coordinate(() async {
+      if (!_isDisposed) await action();
+    });
+    _pendingRefreshes[key] = refresh;
+    unawaited(refresh.then<void>(
+      (_) => _clearPendingRefresh(key, refresh),
+      onError: (Object _, StackTrace __) => _clearPendingRefresh(key, refresh),
+    ));
+    return refresh;
+  }
+
+  void _clearPendingRefresh(String key, Future<void> refresh) {
+    if (identical(_pendingRefreshes[key], refresh)) {
+      _pendingRefreshes.remove(key);
+    }
   }
 
   Future<T> _explicit<T>(Future<T> Function() action, T rejected) async {
@@ -376,24 +387,6 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> _initializeNow() async {
     if (_isDisposed) return;
-    if (!_notificationPermissionRequested) {
-      _notificationPermissionRequested = true;
-      Future.delayed(Duration.zero, () async {
-        try {
-          if (_isDisposed) return;
-          final granted = await _notificationService.requestPermissions();
-          if (granted &&
-              !_isDisposed &&
-              !_storageReadFailed &&
-              _dayResult != null) {
-            await refreshNotifications();
-          }
-        } catch (error) {
-          developer.log('Notification permission refresh failed: $error');
-        }
-      });
-    }
-
     LocationData? cachedLocation;
     try {
       cachedLocation = await _locationRepo.loadCachedLocation();
@@ -439,9 +432,9 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
       }
       if (_isDisposed) return;
       _storageReadFailed = false;
-      _isLoading = true;
+      _errorMessage = 'اختر موقعًا لحساب مواقيت الصلاة.';
+      _isLoading = false;
       notifyListeners();
-      await _fetchLocationNow();
     }
   }
 
@@ -454,6 +447,10 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
       );
     }
   }
+
+  /// Shares lifecycle reconciliation with explicit permission recovery.
+  Future<void> refreshAfterPermissionChange() =>
+      _refresh('resume', _refreshOnResumeNow);
 
   Future<List<LocationData>> resolveManualLocationCandidates(
     String query,
@@ -1251,6 +1248,7 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
         oldLat: _dayResult?.coordinates.latitude,
         oldLon: _dayResult?.coordinates.longitude,
         forceFresh: !isBackgroundCheck,
+        requestPermission: !isBackgroundCheck,
       );
       if (_isDisposed || requestSequence != _locationRequestSequence) return;
 
@@ -1484,7 +1482,7 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
           _dayResult!.coordinates.longitude,
         );
       }
-      if (!_usingManualLocation) {
+      if (!_usingManualLocation && _dayResult != null) {
         await _fetchLocationNow(
           isBackgroundCheck: true,
           refreshEvenIfUnchanged: true,

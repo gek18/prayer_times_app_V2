@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart'
     show debugPrintSynchronously, kDebugMode, visibleForTesting;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter/services.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
@@ -28,6 +29,21 @@ const bool prayerDebugNotificationTestEnabled =
 @visibleForTesting
 bool iosNotificationPermissionIsEnabled(NotificationsEnabledOptions? status) =>
     status?.isEnabled == true || status?.isProvisionalEnabled == true;
+
+@visibleForTesting
+Future<bool> dispatchNotificationPermissionRequest({
+  required bool isAndroid,
+  required bool isIOS,
+  required bool isMacOS,
+  required Future<bool?> Function() requestAndroid,
+  required Future<bool?> Function() requestIOS,
+  required Future<bool?> Function() requestMacOS,
+}) async {
+  if (isAndroid) return await requestAndroid() ?? true;
+  if (isIOS) return await requestIOS() ?? false;
+  if (isMacOS) return await requestMacOS() ?? false;
+  return true;
+}
 
 @visibleForTesting
 String iosNotificationSoundFileName(String? soundFileName) {
@@ -192,44 +208,42 @@ class NotificationService
   Future<bool> requestPermissions() async {
     try {
       await _ensureInitialized();
-      if (Platform.isAndroid) {
-        final android = flutterLocalNotificationsPlugin
-            .resolvePlatformSpecificImplementation<
-                AndroidFlutterLocalNotificationsPlugin>();
-        if (android != null) {
-          final granted = await android.requestNotificationsPermission();
-          return granted ?? true;
-        }
-        return true;
-      }
-
+      final android =
+          flutterLocalNotificationsPlugin.resolvePlatformSpecificImplementation<
+              AndroidFlutterLocalNotificationsPlugin>();
       final ios =
           flutterLocalNotificationsPlugin.resolvePlatformSpecificImplementation<
               IOSFlutterLocalNotificationsPlugin>();
-      if (ios != null) {
-        final result = await ios.requestPermissions(
-          alert: true,
-          badge: true,
-          sound: true,
-        );
-        return result ?? false;
-      }
-
       final mac =
           flutterLocalNotificationsPlugin.resolvePlatformSpecificImplementation<
               MacOSFlutterLocalNotificationsPlugin>();
-      if (mac != null) {
-        final result = await mac.requestPermissions(
+      return await dispatchNotificationPermissionRequest(
+        isAndroid: Platform.isAndroid,
+        isIOS: Platform.isIOS,
+        isMacOS: Platform.isMacOS,
+        requestAndroid: () async => android?.requestNotificationsPermission(),
+        requestIOS: () async => ios?.requestPermissions(
           alert: true,
           badge: true,
           sound: true,
-        );
-        return result ?? false;
-      }
-
-      return true;
+        ),
+        requestMacOS: () async => mac?.requestPermissions(
+          alert: true,
+          badge: true,
+          sound: true,
+        ),
+      );
     } catch (e) {
       developer.log('⚠️ requestPermissions error: $e');
+      return false;
+    }
+  }
+
+  Future<bool> openNotificationSettings() async {
+    try {
+      return await openAppSettings();
+    } catch (error) {
+      developer.log('Could not open notification settings: $error');
       return false;
     }
   }

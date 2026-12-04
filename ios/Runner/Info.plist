@@ -5,7 +5,11 @@
 
     <!-- الموقع -->
     <key>NSLocationWhenInUseUsageDescription</key>
-    <string>نحتاج موقعك لحساب مواقيت الصلاة بدقة.</string>
+    <string>نستخدم موقعك أثناء استخدام التطبيق لحساب مواقيت الصلاة وتحديد اتجاه القبلة.</string>
+
+    <!-- مستشعرات اتجاه القبلة -->
+    <key>NSMotionUsageDescription</key>
+    <string>نستخدم مستشعرات الحركة للمساعدة في تحديد اتجاه القبلة.</string>
 
     <!-- معلومات التطبيق -->
     <key>CFBundleDevelopmentRegion</key>

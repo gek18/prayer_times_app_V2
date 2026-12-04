@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:flutter_qiblah/flutter_qiblah.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:flutter/services.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:prayer_times_app/core/theme/salat_design_tokens.dart';
+import 'package:prayer_times_app/core/services/native_dialog_coordinator.dart';
 import 'package:prayer_times_app/l10n/app_localizations.dart';
 
 class QiblaFinder extends StatefulWidget {
@@ -16,6 +18,12 @@ class QiblaFinder extends StatefulWidget {
     @visibleForTesting this.sensorSupported,
     @visibleForTesting this.sensorSupportCheck,
     @visibleForTesting this.rotationControllerBuilder,
+    @visibleForTesting this.openAppSettings,
+    @visibleForTesting this.openLocationSettings,
+    @visibleForTesting this.locationServicesEnabled,
+    @visibleForTesting this.permissionPermanentlyDenied,
+    this.waitForNotificationPermissionFlow,
+    this.dialogCoordinator,
   });
 
   @visibleForTesting
@@ -34,21 +42,40 @@ class QiblaFinder extends StatefulWidget {
   final AnimationController Function(TickerProvider vsync)?
       rotationControllerBuilder;
 
+  @visibleForTesting
+  final Future<bool> Function()? openAppSettings;
+
+  @visibleForTesting
+  final Future<bool> Function()? openLocationSettings;
+
+  @visibleForTesting
+  final bool? locationServicesEnabled;
+
+  @visibleForTesting
+  final bool? permissionPermanentlyDenied;
+
+  final Future<void> Function()? waitForNotificationPermissionFlow;
+
+  final NativeDialogCoordinator? dialogCoordinator;
+
   @override
   State<QiblaFinder> createState() => _QiblaFinderState();
 }
 
 class _QiblaFinderState extends State<QiblaFinder>
-    with TickerProviderStateMixin {
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   StreamSubscription<QiblahDirection>? _subscription;
   bool _locationGranted = false;
   bool _sensorSupported = true;
   bool _streamReady = false;
   bool _permissionRequestFailed = false;
+  bool _permissionPermanentlyDenied = false;
+  bool _locationServicesDisabled = false;
   bool _sensorStreamFailed = false;
   Future<void>? _initialization;
   int _initializationGeneration = 0;
   late TargetPlatform _platform;
+  late final NativeDialogCoordinator _dialogCoordinator;
 
   double _angle = 0;
   double _smoothedAngle = 0;
@@ -74,6 +101,8 @@ class _QiblaFinderState extends State<QiblaFinder>
   @override
   void initState() {
     super.initState();
+    _dialogCoordinator = widget.dialogCoordinator ?? NativeDialogCoordinator();
+    WidgetsBinding.instance.addObserver(this);
 
     _rotateCtrl = widget.rotationControllerBuilder?.call(this) ??
         AnimationController(
@@ -108,6 +137,13 @@ class _QiblaFinderState extends State<QiblaFinder>
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_initialize(requestIfNeeded: false));
+    }
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     _platform = Theme.of(context).platform;
@@ -116,32 +152,73 @@ class _QiblaFinderState extends State<QiblaFinder>
   bool _isCurrentInitialization(int generation) =>
       mounted && generation == _initializationGeneration;
 
-  Future<void> _requestPermissions(int generation) async {
+  Future<void> _requestPermissions(
+    int generation, {
+    required bool requestIfNeeded,
+  }) async {
     try {
       final injectedRequest = widget.requestLocationPermission;
-      final granted = injectedRequest == null
-          ? (await Permission.locationWhenInUse.request()).isGranted
-          : await injectedRequest();
+      final servicesEnabled = widget.locationServicesEnabled ??
+          (injectedRequest != null ||
+              await Geolocator.isLocationServiceEnabled());
+      if (!servicesEnabled) {
+        if (!_isCurrentInitialization(generation)) return;
+        setState(() {
+          _locationServicesDisabled = true;
+          _locationGranted = false;
+          _permissionRequestFailed = false;
+          _permissionPermanentlyDenied = false;
+        });
+        return;
+      }
+
+      final PermissionStatus status;
+      if (injectedRequest == null) {
+        var current = await Permission.locationWhenInUse.status;
+        if (!current.isGranted &&
+            requestIfNeeded &&
+            !current.isPermanentlyDenied) {
+          current = await _dialogCoordinator.run(
+            Permission.locationWhenInUse.request,
+          );
+        }
+        status = current;
+      } else {
+        final granted = await injectedRequest();
+        if (!_isCurrentInitialization(generation)) return;
+        setState(() {
+          _locationServicesDisabled = false;
+          _locationGranted = granted;
+          _permissionRequestFailed = false;
+          _permissionPermanentlyDenied =
+              widget.permissionPermanentlyDenied == true;
+        });
+        return;
+      }
       if (!_isCurrentInitialization(generation)) return;
       setState(() {
-        _locationGranted = granted;
+        _locationServicesDisabled = false;
+        _locationGranted = status.isGranted;
         _permissionRequestFailed = false;
+        _permissionPermanentlyDenied = status.isPermanentlyDenied;
       });
     } catch (_) {
       if (!_isCurrentInitialization(generation)) return;
       setState(() {
         _locationGranted = false;
         _permissionRequestFailed = true;
+        _permissionPermanentlyDenied = false;
       });
     }
   }
 
-  Future<void> _initialize() {
+  Future<void> _initialize({bool requestIfNeeded = true}) {
     final active = _initialization;
     if (active != null) return active;
 
     final generation = ++_initializationGeneration;
-    final attempt = _initializeAttempt(generation);
+    final attempt =
+        _initializeAttempt(generation, requestIfNeeded: requestIfNeeded);
     late final Future<void> coordinated;
     coordinated = attempt.whenComplete(() {
       if (identical(_initialization, coordinated)) _initialization = null;
@@ -150,9 +227,14 @@ class _QiblaFinderState extends State<QiblaFinder>
     return coordinated;
   }
 
-  Future<void> _initializeAttempt(int generation) async {
+  Future<void> _initializeAttempt(
+    int generation, {
+    required bool requestIfNeeded,
+  }) async {
     _sensorStreamFailed = false;
-    await _requestPermissions(generation);
+    await widget.waitForNotificationPermissionFlow?.call();
+    if (!_isCurrentInitialization(generation)) return;
+    await _requestPermissions(generation, requestIfNeeded: requestIfNeeded);
     if (!_isCurrentInitialization(generation)) return;
     if (!_locationGranted) {
       setState(() {});
@@ -253,6 +335,7 @@ class _QiblaFinderState extends State<QiblaFinder>
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _initializationGeneration++;
     final subscription = _subscription;
     _subscription = null;
@@ -288,12 +371,24 @@ class _QiblaFinderState extends State<QiblaFinder>
 
   Widget _buildBody() {
     final l10n = AppLocalizations.of(context);
+    if (_locationServicesDisabled) {
+      return _buildHint(
+        l10n.qiblaLocationServicesDisabled,
+        onRetry: _initialize,
+        onOpenSettings: _openLocationSettings,
+        settingsLabel: l10n.qiblaOpenLocationSettings,
+      );
+    }
     if (!_locationGranted) {
       return _buildHint(
-        _permissionRequestFailed
-            ? l10n.qiblaPermissionFailure
-            : l10n.qiblaPermissionRequired,
-        onRetry: _initialize,
+        _permissionPermanentlyDenied
+            ? l10n.qiblaPermissionPermanentlyDenied
+            : _permissionRequestFailed
+                ? l10n.qiblaPermissionFailure
+                : l10n.qiblaPermissionRequired,
+        onRetry: _permissionPermanentlyDenied ? null : _initialize,
+        onOpenSettings: _permissionPermanentlyDenied ? _openAppSettings : null,
+        settingsLabel: l10n.qiblaOpenAppSettings,
       );
     }
     if (!_sensorSupported) {
@@ -316,7 +411,30 @@ class _QiblaFinderState extends State<QiblaFinder>
     return _buildCompassUI();
   }
 
-  Widget _buildHint(String text, {VoidCallback? onRetry}) {
+  Future<void> _openAppSettings() async {
+    final open = widget.openAppSettings;
+    if (open != null) {
+      await open();
+    } else {
+      await Geolocator.openAppSettings();
+    }
+  }
+
+  Future<void> _openLocationSettings() async {
+    final open = widget.openLocationSettings;
+    if (open != null) {
+      await open();
+    } else {
+      await Geolocator.openLocationSettings();
+    }
+  }
+
+  Widget _buildHint(
+    String text, {
+    VoidCallback? onRetry,
+    VoidCallback? onOpenSettings,
+    String? settingsLabel,
+  }) {
     final tokens = context.salatTokens;
     final l10n = AppLocalizations.of(context);
     return Center(
@@ -362,6 +480,31 @@ class _QiblaFinderState extends State<QiblaFinder>
                   ),
                 ),
               ),
+            if (onOpenSettings != null) ...[
+              SizedBox(height: tokens.space2),
+              ElevatedButton(
+                key: const ValueKey<String>('qibla-open-settings'),
+                onPressed: onOpenSettings,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: tokens.palette.surface,
+                  foregroundColor: tokens.palette.text,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 28,
+                    vertical: 12,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                child: Text(
+                  settingsLabel ?? l10n.qiblaOpenAppSettings,
+                  style: GoogleFonts.tajawal(
+                    color: tokens.palette.text,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),
