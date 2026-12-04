@@ -447,13 +447,8 @@ class _DailyDateSelector extends StatelessWidget {
   Widget build(BuildContext context) {
     final tokens = context.salatTokens;
     final l10n = AppLocalizations.of(context);
-    final direction = Directionality.of(context);
-    final previousIcon = direction == TextDirection.rtl
-        ? Icons.chevron_right
-        : Icons.chevron_left;
-    final nextIcon = direction == TextDirection.rtl
-        ? Icons.chevron_left
-        : Icons.chevron_right;
+    const previousIcon = Icons.chevron_left;
+    const nextIcon = Icons.chevron_right;
 
     return Column(
       children: [

@@ -7,12 +7,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:prayer_times_app/core/theme/salat_design_tokens.dart';
+import 'package:prayer_times_app/core/services/ads_consent_coordinator.dart';
 import 'package:prayer_times_app/data/repositories/location_repository.dart';
 import 'package:prayer_times_app/data/repositories/prayer_calculation_settings_repository.dart';
 import 'package:prayer_times_app/data/services/notification_service.dart';
 import 'package:prayer_times_app/data/services/prayer_calculation.dart';
 import 'package:prayer_times_app/l10n/app_localizations.dart';
 import 'package:prayer_times_app/presentation/settings/app_settings_page.dart';
+import 'package:prayer_times_app/presentation/settings/privacy_page.dart';
+import 'package:prayer_times_app/presentation/settings/settings_widgets.dart';
 import 'package:prayer_times_app/presentation/location_selection_page.dart';
 import 'package:prayer_times_app/presentation/calculation_method_selection_page.dart';
 import 'package:prayer_times_app/presentation/calculation_method_labels.dart';
@@ -21,6 +24,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'prayer_viewmodel_refresh_test.dart'
     show FakeLocationRepository, FakePrayerNotifications;
+import 'helpers/rtl_rendering_test_utils.dart';
 
 class _Permissions extends NotificationService {
   int checks = 0;
@@ -48,6 +52,23 @@ class _Permissions extends NotificationService {
   Future<void> scheduleAllNotifications(PrayerCoordinates coordinates) async {
     schedules++;
   }
+}
+
+class _NoopConsentPlatform implements AdsConsentPlatform {
+  @override
+  Future<bool> canRequestAds() async => false;
+
+  @override
+  Future<void> initializeAds() async {}
+
+  @override
+  Future<bool> privacyOptionsRequired() async => false;
+
+  @override
+  Future<void> refreshConsentAndShowRequiredForm() async {}
+
+  @override
+  Future<void> showPrivacyOptions() async {}
 }
 
 const _cairo = LocationData(
@@ -126,6 +147,7 @@ Future<PrayerViewModel> _open(WidgetTester tester, Size size,
     _Locations? locations,
     _Notifications? notifications,
     _Permissions? permissions,
+    AdsConsentCoordinator? consentCoordinator,
     Map<String, Object> preferences = const {}}) async {
   SharedPreferences.setMockInitialValues(preferences);
   final vm = PrayerViewModel(
@@ -144,7 +166,9 @@ Future<PrayerViewModel> _open(WidgetTester tester, Size size,
   await tester.pumpWidget(ProviderScope(
       overrides: [
         notificationServiceProvider
-            .overrideWithValue(permissions ?? _Permissions())
+            .overrideWithValue(permissions ?? _Permissions()),
+        if (consentCoordinator != null)
+          adsConsentCoordinatorProvider.overrideWithValue(consentCoordinator),
       ],
       child: RepaintBoundary(
           key: const ValueKey('settings-capture'),
@@ -263,6 +287,54 @@ void main() {
   tearDown(() {
     final binding = TestWidgetsFlutterBinding.instance;
     binding.platformDispatcher.clearAllTestValues();
+  });
+
+  testWidgets(
+      'Arabic settings and privacy disclosures render forward and keep back navigation',
+      (tester) async {
+    const size = Size(390, 844);
+    final consentCoordinator =
+        AdsConsentCoordinator(platform: _NoopConsentPlatform());
+    addTearDown(consentCoordinator.dispose);
+    final vm = await _open(
+      tester,
+      size,
+      consentCoordinator: consentCoordinator,
+    );
+    final settingsRows = find.byType(SettingsRow);
+    expect(settingsRows, findsAtLeastNWidgets(1));
+    for (var index = 0; index < settingsRows.evaluate().length; index++) {
+      expectRtlDirectionalIconRendered(
+        tester,
+        settingsRows.at(index),
+        logicalIcon: Icons.chevron_right,
+      );
+    }
+
+    await _tap(tester, 'settings-privacy');
+    expect(find.byType(PrivacyPage), findsOneWidget);
+    final privacyL10n =
+        AppLocalizations.of(tester.element(find.byType(PrivacyPage)));
+    expect(find.text(privacyL10n.privacyPolicy), findsOneWidget);
+    final privacyRows = find.byType(SettingsRow);
+    for (var index = 0; index < privacyRows.evaluate().length; index++) {
+      expectRtlDirectionalIconRendered(
+        tester,
+        privacyRows.at(index),
+        logicalIcon: Icons.chevron_right,
+      );
+    }
+
+    expectRtlDirectionalIconRendered(
+      tester,
+      find.byKey(const ValueKey('location-back')),
+      logicalIcon: Icons.arrow_back,
+    );
+    _assertTarget(tester, 'location-back', size);
+    await _tap(tester, 'location-back');
+    expect(find.byType(PrivacyPage), findsNothing);
+    expect(find.byType(AppSettingsPage), findsOneWidget);
+    await _dispose(tester, vm);
   });
 
   testWidgets(
@@ -658,6 +730,17 @@ void main() {
             '$captureDir/settings_${size.width.toInt()}x${size.height.toInt()}.png');
         await _dispose(tester, vm);
       }
+      final privacyCoordinator =
+          AdsConsentCoordinator(platform: _NoopConsentPlatform());
+      final privacyVm = await _open(
+        tester,
+        const Size(390, 844),
+        consentCoordinator: privacyCoordinator,
+      );
+      await _tap(tester, 'settings-privacy');
+      await _capture(tester, '$captureDir/settings_privacy_390x844.png');
+      await _dispose(tester, privacyVm);
+      privacyCoordinator.dispose();
       var vm = await _open(tester, const Size(390, 844));
       await _tap(tester, 'settings-offsets');
       await tester.enterText(find.byKey(const ValueKey('offset-fajr')), '12');

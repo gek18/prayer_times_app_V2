@@ -479,7 +479,7 @@ class _CalculationMethodSummary extends StatelessWidget {
               SizedBox(width: tokens.space2),
               ExcludeSemantics(
                 child: Icon(
-                  Icons.chevron_left,
+                  Icons.chevron_right,
                   color: palette.textMuted,
                   size: tokens.iconRegular,
                 ),

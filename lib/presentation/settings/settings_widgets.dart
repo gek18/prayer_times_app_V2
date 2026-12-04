@@ -124,12 +124,8 @@ class SettingsRow extends StatelessWidget {
                             ])),
                         if (selected == null) ...[
                           SizedBox(width: t.space2),
-                          Icon(
-                              Directionality.of(context) == TextDirection.rtl
-                                  ? Icons.chevron_left
-                                  : Icons.chevron_right,
-                              color: t.palette.textMuted,
-                              size: t.iconSmall)
+                          Icon(Icons.chevron_right,
+                              color: t.palette.textMuted, size: t.iconSmall)
                         ],
                       ]))),
             )));

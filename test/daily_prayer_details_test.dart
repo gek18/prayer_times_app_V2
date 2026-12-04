@@ -16,6 +16,7 @@ import 'package:prayer_times_app/presentation/widgets/solar_home_screen.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest_all.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as timezone;
+import 'helpers/rtl_rendering_test_utils.dart';
 
 class _DetailsLocationRepository extends LocationRepository {
   _DetailsLocationRepository({LocationData? location})
@@ -94,6 +95,9 @@ void main() {
     final liveDay = viewModel.dayResult!;
 
     await tester.pumpWidget(_detailsApp(viewModel, liveDay));
+    final l10n = AppLocalizations.of(tester.element(
+      find.byType(DailyPrayerDetailsPage),
+    ));
     expect(
       Directionality.of(tester.element(find.byType(DailyPrayerDetailsPage))),
       TextDirection.rtl,
@@ -123,12 +127,18 @@ void main() {
         findsOneWidget,
       );
     }
+    expect(find.text(l10n.sunriseMarker), findsNothing);
     expect(
-      find.bySemanticsLabel(RegExp(r'الشروق.*مؤشر شمسي')),
+      find.bySemanticsLabel(RegExp(r'الشروق.*مؤشر شمسي وليس صلاة')),
       findsOneWidget,
     );
-    expect(find.text('الشروق مؤشر شمسي، وليس صلاة'), findsNothing);
-    expect(find.byIcon(Icons.wb_sunny_outlined), findsAtLeastNWidgets(1));
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('prayer-entry-الشروق')),
+        matching: find.byIcon(Icons.wb_sunny_outlined),
+      ),
+      findsOneWidget,
+    );
     expect(find.text('طريقة الحساب'), findsOneWidget);
     expect(find.text(liveDay.profile.methodName), findsOneWidget);
     expect(
@@ -144,19 +154,25 @@ void main() {
       liveDay.date.day - 1,
     );
     final yesterdayResult = viewModel.dayResultForDate(yesterday)!;
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey<String>('daily-previous-day')),
-        matching: find.byIcon(Icons.chevron_right),
-      ),
-      findsOneWidget,
+    expectRtlDirectionalIconRendered(
+      tester,
+      find.byKey(const ValueKey<String>('daily-previous-day')),
+      logicalIcon: Icons.chevron_left,
     );
-    expect(
-      find.descendant(
-        of: find.byKey(const ValueKey<String>('daily-next-day')),
-        matching: find.byIcon(Icons.chevron_left),
-      ),
-      findsOneWidget,
+    expectRtlDirectionalIconRendered(
+      tester,
+      find.byKey(const ValueKey<String>('daily-next-day')),
+      logicalIcon: Icons.chevron_right,
+    );
+    expectRtlDirectionalIconRendered(
+      tester,
+      find.byKey(const ValueKey<String>('daily-details-back')),
+      logicalIcon: Icons.arrow_back,
+    );
+    expectRtlDirectionalIconRendered(
+      tester,
+      find.byKey(const ValueKey<String>('daily-method-entry')),
+      logicalIcon: Icons.chevron_right,
     );
     await tester.tap(find.byKey(const ValueKey<String>('daily-previous-day')));
     await tester.pumpAndSettle();
@@ -210,6 +226,31 @@ void main() {
     disposeViewModel();
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 1));
+  });
+
+  testWidgets('previous and next actions cross month and year boundaries',
+      (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 844);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await _verifyDateBoundary(
+      tester,
+      initialDate: DateTime.utc(2025, 3, 1),
+      actions: [
+        ('previous', DateTime.utc(2025, 2, 28)),
+        ('next', DateTime.utc(2025, 3, 1)),
+      ],
+    );
+    await _verifyDateBoundary(
+      tester,
+      initialDate: DateTime.utc(2025, 12, 31),
+      actions: [
+        ('next', DateTime.utc(2026, 1, 1)),
+        ('previous', DateTime.utc(2025, 12, 31)),
+      ],
+    );
   });
 
   testWidgets('Details fits the nine viewport matrix and 200% text scale',
@@ -438,12 +479,60 @@ void main() {
 PrayerViewModel _createViewModel({
   LocationRepository? locationRepository,
   _DetailsNotificationScheduler? scheduler,
+  DateTime Function()? now,
 }) =>
     PrayerViewModel(
       locationRepository ?? _DetailsLocationRepository(),
       scheduler ?? _DetailsNotificationScheduler(),
-      now: () => DateTime.utc(2026, 6, 1, 8),
+      now: now ?? () => DateTime.utc(2026, 6, 1, 8),
     );
+
+Future<void> _expectSelectedDate(
+  WidgetTester tester,
+  PrayerViewModel viewModel,
+  DateTime date,
+) async {
+  final context = tester.element(find.byType(DailyPrayerDetailsPage));
+  final l10n = AppLocalizations.of(context);
+  final fullDate = MaterialLocalizations.of(context).formatFullDate(
+    DateTime(date.year, date.month, date.day),
+  );
+  expect(
+    find.bySemanticsLabel(
+      l10n.selectedDateSemantics(
+        fullDate,
+        viewModel
+            .hijriDateForDate(DateTime.utc(date.year, date.month, date.day)),
+      ),
+    ),
+    findsOneWidget,
+  );
+}
+
+Future<void> _verifyDateBoundary(
+  WidgetTester tester, {
+  required DateTime initialDate,
+  required List<(String, DateTime)> actions,
+}) async {
+  final viewModel =
+      _createViewModel(now: () => initialDate.add(const Duration(hours: 8)));
+  await _waitForPrayerData(tester, viewModel);
+  final semantics = tester.ensureSemantics();
+  await tester.pumpWidget(_detailsApp(viewModel, viewModel.dayResult!));
+  await _expectSelectedDate(tester, viewModel, initialDate);
+
+  for (final (direction, expectedDate) in actions) {
+    final key =
+        direction == 'previous' ? 'daily-previous-day' : 'daily-next-day';
+    await tester.tap(find.byKey(ValueKey<String>(key)));
+    await tester.pumpAndSettle();
+    await _expectSelectedDate(tester, viewModel, expectedDate);
+  }
+
+  semantics.dispose();
+  await tester.pumpWidget(const SizedBox.shrink());
+  viewModel.dispose();
+}
 
 Widget _detailsApp(
   PrayerViewModel viewModel,

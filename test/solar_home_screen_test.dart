@@ -15,6 +15,7 @@ import 'package:prayer_times_app/presentation/widgets/solar_prayer_hero.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/data/latest_all.dart' as timezone_data;
 import 'package:timezone/timezone.dart' as timezone;
+import 'helpers/rtl_rendering_test_utils.dart';
 
 class _HomeLocationRepository extends LocationRepository {
   final _location = _homeLocation;
@@ -283,6 +284,7 @@ void main() {
 
   testWidgets('Solar Thread follows live state and marks sunrise as a marker',
       (tester) async {
+    final semantics = tester.ensureSemantics();
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
@@ -297,6 +299,11 @@ void main() {
       find.byKey(const ValueKey<String>('solar-thread-progress-0.500')),
       findsOneWidget,
     );
+    expectRtlDirectionalIconRendered(
+      tester,
+      find.byKey(const ValueKey<String>('action-calculation-method')),
+      logicalIcon: Icons.chevron_right,
+    );
     final sunrise = viewModel.dayResult!.timeFor(PrayerEvent.sunrise)!;
     now = sunrise.toUtc().subtract(const Duration(minutes: 1));
     await tester.pump(const Duration(seconds: 1));
@@ -310,8 +317,31 @@ void main() {
       find.byKey(const ValueKey<String>('prayer-marker-الشروق-upcoming')),
       findsOneWidget,
     );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('prayer-entry-الشروق')),
+        matching: find.byIcon(Icons.wb_sunny_outlined),
+      ),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey<String>('prayer-time-الشروق')),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<Text>(
+            find.byKey(const ValueKey<String>('prayer-time-الشروق')),
+          )
+          .data,
+      viewModel.formatTime(sunrise),
+    );
     expect(find.text('الحدث الشمسي القادم'), findsOneWidget);
-    expect(find.text('مؤشر شمسي'), findsOneWidget);
+    expect(find.text('مؤشر شمسي'), findsNothing);
+    expect(
+      find.bySemanticsLabel(RegExp(r'الشروق.*مؤشر شمسي وليس صلاة')),
+      findsOneWidget,
+    );
     expect(
       find.byKey(const ValueKey<String>('prayer-status-الشروق-upcoming')),
       findsOneWidget,
@@ -344,6 +374,7 @@ void main() {
     expect(find.byKey(const ValueKey<String>('prayer-time-العصر')),
         findsOneWidget);
     expect(tester.takeException(), isNull);
+    semantics.dispose();
     viewModel.dispose();
     await tester.pump(const Duration(milliseconds: 1));
   });

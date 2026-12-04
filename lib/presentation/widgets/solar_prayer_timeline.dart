@@ -370,7 +370,6 @@ class _PrayerDescription extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.salatTokens;
-    final palette = tokens.palette;
     final l10n = AppLocalizations.of(context);
     final statusLabel = switch (entry.status) {
       SolarPrayerStatus.past => l10n.prayerStatePast,
@@ -385,13 +384,6 @@ class _PrayerDescription extends StatelessWidget {
       runSpacing: tokens.space1,
       children: [
         Text(entry.name, style: salatTextStyle(context, tokens.body)),
-        if (entry.isSunrise)
-          Text(
-            l10n.sunriseMarker,
-            style: salatTextStyle(context, tokens.labelSmall).copyWith(
-              color: palette.dusk,
-            ),
-          ),
         if (entry.isEstimated)
           Text(
             l10n.estimatedTime,
