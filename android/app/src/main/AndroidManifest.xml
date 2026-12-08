@@ -11,7 +11,10 @@
 
     <!--  صلاحيات الطاقة والموقع -->
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <!-- Approximate location is enough for prayer times and Qibla; flutter_qiblah
+         also declares FINE, so it is removed from the merged manifest. -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"
+        tools:node="remove" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <!-- Ads remain non-personalized and do not need cross-app ad identifiers. -->
     <uses-permission android:name="com.google.android.gms.permission.AD_ID"

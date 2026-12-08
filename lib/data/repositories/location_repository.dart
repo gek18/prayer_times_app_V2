@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+
 import 'package:geolocator/geolocator.dart';
 import 'package:geocoding/geocoding.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -208,6 +210,13 @@ class LocationRepository {
     return freshLocation;
   }
 
+  /// Android declares approximate location only. Android snaps approximate
+  /// fixes to a grid whose step equals the coarse accuracy (about 2 km is
+  /// typical), so a stationary device can jump one diagonal step. Such fixes
+  /// in the same verified zone keep the saved place instead of re-geocoding.
+  static double get _sameLocationRadiusMeters =>
+      defaultTargetPlatform == TargetPlatform.android ? 3000 : 100;
+
   /// Resolves the current device position without persisting it.
   ///
   /// Permission and GPS access occur only when this method is explicitly
@@ -290,7 +299,7 @@ class LocationRepository {
         position.longitude,
       );
 
-      if (distance < 100) {
+      if (distance < _sameLocationRadiusMeters) {
         final cached = await loadCachedLocationReadOnly();
         // Distance alone is unsafe at a zone boundary. Reuse only if the
         // fresh coordinate belongs to the same verified zone.

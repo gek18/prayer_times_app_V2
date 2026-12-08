@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:developer' as developer;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/legacy.dart';
 import 'package:intl/intl.dart';
@@ -1460,13 +1461,19 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
   void _startContextChecks() {
     _contextTimer?.cancel();
     _contextTimer = Timer.periodic(const Duration(minutes: 15), (_) {
-      unawaited(_refreshOnResume());
+      // Android reads device location only on launch, resume or user action;
+      // periodic ticks recalculate from the saved location.
+      unawaited(_refresh(
+          'resume',
+          () => _refreshOnResumeNow(
+              readDeviceLocation:
+                  defaultTargetPlatform != TargetPlatform.android)));
     });
   }
 
   Future<void> _refreshOnResume() => _refresh('resume', _refreshOnResumeNow);
 
-  Future<void> _refreshOnResumeNow() async {
+  Future<void> _refreshOnResumeNow({bool readDeviceLocation = true}) async {
     if (_isResuming || _storageReadFailed) return;
     _isResuming = true;
     try {
@@ -1476,13 +1483,13 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
         developer.log('Timezone refresh failed: $error');
       }
       if (_isDisposed) return;
-      if (_usingManualLocation && _dayResult != null) {
+      if ((_usingManualLocation || !readDeviceLocation) && _dayResult != null) {
         await _calculateAndScheduleNow(
           _dayResult!.coordinates.latitude,
           _dayResult!.coordinates.longitude,
         );
       }
-      if (!_usingManualLocation && _dayResult != null) {
+      if (!_usingManualLocation && readDeviceLocation && _dayResult != null) {
         await _fetchLocationNow(
           isBackgroundCheck: true,
           refreshEvenIfUnchanged: true,
