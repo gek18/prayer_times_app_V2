@@ -40,7 +40,7 @@ class PrayerNotification {
     required this.zoneId,
     required this.title,
     required this.body,
-    required this.soundFileName,
+    required this.soundId,
     required this.isReminder,
     this.eventIds = const [],
   });
@@ -50,7 +50,7 @@ class PrayerNotification {
   final String zoneId;
   final String title;
   final String body;
-  final String soundFileName;
+  final String soundId;
   final bool isReminder;
   final List<String> eventIds;
 
@@ -98,7 +98,7 @@ class PrayerSchedule {
             zoneId: zone.name,
             title: 'تذكير قبل الفجر',
             body: 'تبقى 10 دقائق على أذان الفجر.',
-            soundFileName: 'notification.mp3',
+            soundId: 'notification_pixabay_410276',
             isReminder: true,
             eventIds: [event.id],
           ));
@@ -113,7 +113,7 @@ class PrayerSchedule {
         zoneId: zone.name,
         title: 'حان الآن موعد $name',
         body: 'الله أكبر، حي على الصلاة.',
-        soundFileName: voice,
+        soundId: voice,
         isReminder: false,
         eventIds: [event.id],
       ));
@@ -144,7 +144,7 @@ class PrayerSchedule {
           zoneId: zone.name,
           title: 'حان الآن موعد $first و$second',
           body: 'تزامن موعدا الصلاتين.',
-          soundFileName: voice,
+          soundId: voice,
           isReminder: false,
           eventIds: List.unmodifiable(ids),
         ));

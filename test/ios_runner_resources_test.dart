@@ -3,12 +3,12 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 
 const _audioFiles = <String>[
-  'abdulbasit.caf',
-  'mekkah.caf',
-  'mishary.caf',
-  'naseer.caf',
-  'notification.caf',
-  'yasir.caf',
+  'madinah_ima4.caf',
+  'basrawi_ima4.caf',
+  'khawaj_ima4.caf',
+  'aziz_rais_ima4.caf',
+  'abdullah_rais_ima4.caf',
+  'notification_pixabay_410276_ima4.caf',
 ];
 
 String _section(String source, String name) {
@@ -74,7 +74,7 @@ void main() {
       }
     });
 
-    test('full adhan MP3s are not restored as Flutter assets', () {
+    test('audio files are not bundled as Flutter assets', () {
       expect(File('pubspec.yaml').readAsStringSync(),
           isNot(contains('assets/audio/')));
     });

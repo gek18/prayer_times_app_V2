@@ -728,6 +728,24 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsAdhanNotifications => 'Adhan and notifications';
 
   @override
+  String get audioMadinah => 'Madinah Adhan';
+
+  @override
+  String get audioBasrawi => 'Ahmad Abdullah Basrawi';
+
+  @override
+  String get audioKhawaj => 'Tawfiq Abdul Hafiz Khawaj';
+
+  @override
+  String get audioAbdulazizRais => 'Abdulaziz Asad Rais';
+
+  @override
+  String get audioAbdullahRais => 'Abdullah Asad Rais';
+
+  @override
+  String get audioShortNotification => 'Short notification sound';
+
+  @override
   String get settingsAbout => 'About';
 
   @override
@@ -920,4 +938,74 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get settingsSavedSyncWarning =>
       'Settings were saved, but prayer times or reminders could not be refreshed. Retry synchronization.';
+
+  @override
+  String get audioCreditsTitle => 'Audio credits';
+
+  @override
+  String get audioCreditsIntro =>
+      'Sources, usage terms and the changes made to the recordings included in this app.';
+
+  @override
+  String get audioCreditMadinahTitle => 'Madinah Adhan — ejaz215';
+
+  @override
+  String get audioCreditMadinahDetails =>
+      'Call to prayer recording from the Prophet’s Mosque, Wikimedia Commons item 33937. Android uses the original Ogg file. The iOS notification excerpt is 0–20.60 seconds, converted to mono IMA4 CAF by Salat Time. Attribution: “Call to prayer from the Prophet’s Mosque (33937), by ejaz215.” No endorsement is implied.';
+
+  @override
+  String get audioCreditBasrawiTitle =>
+      'Ahmed Abdullah Basrawi — IslamHouse attachment 1';
+
+  @override
+  String get audioCreditKhawajTitle =>
+      'Tawfiq Abdul Hafiz Khawaj — IslamHouse attachment 2';
+
+  @override
+  String get audioCreditAbdulazizTitle =>
+      'Abdulaziz Asaad Rais — IslamHouse attachment 5';
+
+  @override
+  String get audioCreditAbdullahTitle =>
+      'Abdullah Asaad Rais — IslamHouse attachment 6';
+
+  @override
+  String get audioCreditBasrawiDetails =>
+      'IslamHouse multi-voice Adhan collection, attachment 1. Android: 132.885-second, 160 kbps MP3 encode with −2.758 dB static gain. iOS: 0–28.05-second mono IMA4 CAF excerpt with −1.828 dB gain. Excerpt independently prepared by Salat Time; not an IslamHouse-issued or endorsed edition.';
+
+  @override
+  String get audioCreditKhawajDetails =>
+      'IslamHouse multi-voice Adhan collection, attachment 2. Android: 190.224-second, 160 kbps MP3 encode with −1.833 dB static gain. iOS: 0–22.50-second mono IMA4 CAF excerpt with −1.167 dB gain. Excerpt independently prepared by Salat Time; not an IslamHouse-issued or endorsed edition.';
+
+  @override
+  String get audioCreditAbdulazizDetails =>
+      'IslamHouse multi-voice Adhan collection, attachment 5. Android: 127.112-second, 160 kbps MP3 encode with −1.709 dB static gain. iOS: 0–16.80-second mono IMA4 CAF excerpt with −0.348 dB gain. Excerpt independently prepared by Salat Time; not an IslamHouse-issued or endorsed edition.';
+
+  @override
+  String get audioCreditAbdullahDetails =>
+      'IslamHouse multi-voice Adhan collection, attachment 6. Android: 131.135-second, 160 kbps MP3 encode with −1.759 dB static gain. iOS: 0–18.55-second mono IMA4 CAF excerpt with −1.108 dB gain. Excerpt independently prepared by Salat Time; not an IslamHouse-issued or endorsed edition.';
+
+  @override
+  String get audioCreditNotificationTitle =>
+      'Short notification — RibhavAgrawal via Pixabay, item 410276';
+
+  @override
+  String get audioCreditNotificationDetails =>
+      'By RibhavAgrawal, Pixabay item 410276. Android: 4.032-second, 160 kbps MP3 with −1.635 dB static gain. iOS: 4.032-second mono IMA4 CAF with −1.135 dB gain. Used only for functional notification playback; the app does not provide standalone download, export or redistribution of this sound. No endorsement is implied.';
+
+  @override
+  String get audioCreditRightsNote =>
+      'Use is subject to the linked terms and applicable rights. A source listing does not itself establish every performer or master-rights authorization.';
+
+  @override
+  String get audioCreditSource => 'Recording source';
+
+  @override
+  String get audioCreditCcBy => 'Creative Commons Attribution 3.0 (CC BY 3.0)';
+
+  @override
+  String get audioCreditIslamHousePolicy => 'IslamHouse content usage policy';
+
+  @override
+  String get audioCreditPixabayTerms => 'Pixabay Content License and terms';
 }

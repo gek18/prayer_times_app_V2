@@ -10,6 +10,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as tz;
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../audio/audio_catalog.dart';
+import '../audio/audio_preference_migration.dart';
 import '../repositories/location_repository.dart';
 import '../repositories/prayer_calculation_settings_repository.dart';
 import 'prayer_calculation.dart';
@@ -46,11 +48,27 @@ Future<bool> dispatchNotificationPermissionRequest({
 }
 
 @visibleForTesting
-String iosNotificationSoundFileName(String? soundFileName) {
-  if (soundFileName == null) return 'notification.caf';
-  final base = soundFileName.split('.').first;
-  return '$base.caf';
+Future<void> submitWithExactAlarmFallback({
+  required bool exactAllowed,
+  required Future<void> Function(AndroidScheduleMode mode) submit,
+}) async {
+  if (!exactAllowed) {
+    await submit(AndroidScheduleMode.inexactAllowWhileIdle);
+    return;
+  }
+  try {
+    await submit(AndroidScheduleMode.exactAllowWhileIdle);
+  } on PlatformException catch (error) {
+    if (error.code != 'exact_alarms_not_permitted') rethrow;
+    await submit(AndroidScheduleMode.inexactAllowWhileIdle);
+  }
 }
+
+@visibleForTesting
+String? iosNotificationSoundFileName(String? soundId) =>
+    soundId == null || AudioPreferenceMigration.isSilentChoice(soundId)
+        ? null
+        : AudioCatalog.byId(soundId)?.iosNotificationResource;
 
 class NotificationService
     implements PrayerNotificationGateway, PrayerNotificationScheduler {
@@ -61,16 +79,20 @@ class NotificationService
   late final PrayerNotificationReconciler _reconciler;
   final PrayerSyncLock _syncLock;
   final void Function(String phase, int elapsedMs)? _onDiagnosticTiming;
+  // Host tests cannot override dart:io Platform; production uses its value.
+  final bool _isAndroid;
 
   NotificationService({
     PrayerSyncLock? syncLock,
     void Function(String phase, int elapsedMs)? onDiagnosticTiming,
+    @visibleForTesting bool? isAndroid,
   })  : _syncLock = syncLock ?? PrayerSyncLock(),
-        _onDiagnosticTiming = onDiagnosticTiming {
+        _onDiagnosticTiming = onDiagnosticTiming,
+        _isAndroid = isAndroid ?? Platform.isAndroid {
     _reconciler = PrayerNotificationReconciler(
       this,
       capacity: Platform.isIOS ? 60 : 480,
-      recoverCachedOnFirstReconcile: Platform.isAndroid,
+      recoverCachedOnFirstReconcile: _isAndroid,
     );
   }
 
@@ -97,14 +119,10 @@ class NotificationService
       },
     );
 
-    if (Platform.isAndroid) {
-      await _createAndroidChannels();
-    }
-
     developer.log('✅ NotificationService initialized');
   }
 
-  static const List<String> _muezzinRawSounds = [
+  static const List<String> _legacyAndroidSoundNames = [
     'yasir',
     'naseer',
     'mishary',
@@ -113,37 +131,144 @@ class NotificationService
     'notification',
   ];
 
-  Future<void> _createAndroidChannels() async {
+  static final Set<String> _currentAndroidSoundNames = {
+    for (final entry in AudioCatalog.all) entry.androidRawResourceName,
+  };
+
+  Future<List<AndroidNotificationChannel>> _planAndroidChannels({
+    required Object? legacyVoice,
+  }) async {
+    if (!_isAndroid) return const [];
     final android =
         flutterLocalNotificationsPlugin.resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin>();
 
-    if (android == null) return;
-
-    for (final sound in _muezzinRawSounds) {
-      final channel = AndroidNotificationChannel(
-        'prayer_channel_$sound',
-        'أذان/تنبيه (${sound.toUpperCase()})',
-        description: 'تنبيهات الصلاة بصوت $sound',
-        importance: Importance.max,
-        playSound: true,
-        sound: RawResourceAndroidNotificationSound(sound),
-      );
-      await android.createNotificationChannel(channel);
+    if (android == null) {
+      throw StateError('Android notification channel API is unavailable');
     }
 
-    await android.createNotificationChannel(
-      const AndroidNotificationChannel(
-        'prayer_reminder_channel',
-        'تذكيرات الصلاة',
-        description: 'تنبيهات بدون صوت مخصص',
-        importance: Importance.high,
-      ),
+    final installed = await android.getNotificationChannels();
+    if (installed == null) {
+      throw StateError('Cannot read Android notification channel settings');
+    }
+    final channelsById = {for (final channel in installed) channel.id: channel};
+    final missing = AudioCatalog.all
+        .where((entry) => !channelsById.containsKey(entry.androidChannelId))
+        .toList();
+
+    // A legacy channel that was never created has no user restrictions to
+    // inherit; only unreadable channel state (above) aborts.
+    final legacyAdhanId = _legacyChannelId(legacyVoice);
+    final inheritedAdhan =
+        legacyAdhanId == null ? null : channelsById[legacyAdhanId];
+    final inheritedNotification = channelsById['prayer_channel_notification'];
+
+    final planned = <AndroidNotificationChannel>[];
+    for (final entry in missing) {
+      final inherited = entry.id == AudioCatalog.shortNotificationId
+          ? inheritedNotification
+          : inheritedAdhan;
+      planned.add(migrateAndroidNotificationChannel(entry, inherited));
+    }
+
+    if (!channelsById.containsKey('prayer_reminder_channel')) {
+      planned.add(
+        const AndroidNotificationChannel(
+          'prayer_reminder_channel',
+          'تذكيرات الصلاة',
+          description: 'تنبيهات بدون صوت مخصص',
+          importance: Importance.high,
+          playSound: false,
+        ),
+      );
+    }
+    return planned;
+  }
+
+  Future<void> _applyAndroidChannelPlan(
+    List<AndroidNotificationChannel> channels,
+  ) async {
+    if (!_isAndroid || channels.isEmpty) return;
+    final android =
+        flutterLocalNotificationsPlugin.resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>();
+    if (android == null) {
+      throw StateError('Android notification channel API is unavailable');
+    }
+    for (final channel in channels) {
+      await android.createNotificationChannel(channel);
+    }
+  }
+
+  Future<void> _ensureAndroidChannels({required Object? legacyVoice}) async {
+    final channels = await _planAndroidChannels(legacyVoice: legacyVoice);
+    await _applyAndroidChannelPlan(channels);
+  }
+
+  /// The pre-AUDIO-05 channel for a stored legacy voice. A missing value was
+  /// the legacy `mishary.mp3` default; anything unrecognized has no channel.
+  String? _legacyChannelId(Object? legacyVoice) {
+    if (legacyVoice == null) return 'prayer_channel_mishary';
+    if (legacyVoice is! String) return null;
+    final raw = legacyVoice.trim().toLowerCase().split('.').first;
+    return _legacyAndroidSoundNames.contains(raw)
+        ? 'prayer_channel_$raw'
+        : null;
+  }
+
+  /// Legacy source for channel restrictions: the journaled pre-migration value
+  /// when present, otherwise the stored selection.
+  Future<void> _ensureAndroidChannelsForPersistedSelection() =>
+      _syncLock.withLock(() async {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.reload();
+        final journal = AudioPreferenceMigrationJournal.decode(
+          prefs.get(AudioPreferenceMigration.journalPreferenceKey),
+        );
+        // A journaled null source is the legacy default, not "no journal".
+        await _ensureAndroidChannels(
+          legacyVoice: journal != null
+              ? journal.sourceValue
+              : prefs.get(kPrayerVoiceKey),
+        );
+      });
+
+  @visibleForTesting
+  AndroidNotificationChannel migrateAndroidNotificationChannel(
+    AudioCatalogEntry entry,
+    AndroidNotificationChannel? previous,
+  ) {
+    final rawName = entry.androidRawResourceName;
+    final previousSound = previous?.sound;
+    final sound = switch (previousSound) {
+      RawResourceAndroidNotificationSound(:final sound)
+          when !_currentAndroidSoundNames.contains(sound) =>
+        RawResourceAndroidNotificationSound(rawName),
+      final customSound when customSound != null => customSound,
+      _ => RawResourceAndroidNotificationSound(rawName),
+    };
+    final playSound = previous?.playSound ?? true;
+    return AndroidNotificationChannel(
+      entry.androidChannelId,
+      entry.arabicName,
+      description: 'تنبيهات الصلاة',
+      groupId: previous?.groupId,
+      importance: previous?.importance ?? Importance.max,
+      bypassDnd: previous?.bypassDnd ?? false,
+      playSound: playSound,
+      sound: playSound ? sound : null,
+      enableVibration: previous?.enableVibration ?? true,
+      vibrationPattern: previous?.vibrationPattern,
+      showBadge: previous?.showBadge ?? true,
+      enableLights: previous?.enableLights ?? false,
+      ledColor: previous?.ledColor,
+      audioAttributesUsage:
+          previous?.audioAttributesUsage ?? AudioAttributesUsage.notification,
     );
   }
 
   Future<bool> canScheduleExactAlarms() async {
-    if (!Platform.isAndroid) return true;
+    if (!_isAndroid) return true;
 
     await _ensureInitialized();
 
@@ -161,7 +286,7 @@ class NotificationService
   }
 
   Future<bool> requestExactAlarmsPermission() async {
-    if (!Platform.isAndroid) return true;
+    if (!_isAndroid) return true;
     await _ensureInitialized();
     final android =
         flutterLocalNotificationsPlugin.resolvePlatformSpecificImplementation<
@@ -178,7 +303,7 @@ class NotificationService
   Future<bool> areNotificationsEnabled() async {
     try {
       await _ensureInitialized();
-      if (Platform.isAndroid) {
+      if (_isAndroid) {
         final android = flutterLocalNotificationsPlugin
             .resolvePlatformSpecificImplementation<
                 AndroidFlutterLocalNotificationsPlugin>();
@@ -218,7 +343,7 @@ class NotificationService
           flutterLocalNotificationsPlugin.resolvePlatformSpecificImplementation<
               MacOSFlutterLocalNotificationsPlugin>();
       return await dispatchNotificationPermissionRequest(
-        isAndroid: Platform.isAndroid,
+        isAndroid: _isAndroid,
         isIOS: Platform.isIOS,
         isMacOS: Platform.isMacOS,
         requestAndroid: () async => android?.requestNotificationsPermission(),
@@ -252,25 +377,32 @@ class NotificationService
     required String title,
     required String body,
     required int id,
-    String? soundFileName,
+    String? soundId,
   }) async {
     await _ensureInitialized();
 
     AndroidNotificationDetails? androidDetails;
     DarwinNotificationDetails? iosDetails;
 
-    if (Platform.isAndroid) {
-      final raw = soundFileName != null ? _rawName(soundFileName) : null;
-      final channelId =
-          raw != null ? 'prayer_channel_$raw' : 'prayer_reminder_channel';
+    if (_isAndroid) {
+      final entry = soundId == null ? null : AudioCatalog.byId(soundId);
+      final silent =
+          soundId != null && AudioPreferenceMigration.isSilentChoice(soundId);
+      if (soundId != null && entry == null && !silent) {
+        throw ArgumentError.value(soundId, 'soundId', 'Unknown audio ID');
+      }
+      await _ensureAndroidChannelsForPersistedSelection();
+      final channelId = entry?.androidChannelId ?? 'prayer_reminder_channel';
 
       androidDetails = AndroidNotificationDetails(
         channelId,
         'مواقيت الصلاة',
         importance: Importance.max,
         priority: Priority.high,
-        playSound: raw != null,
-        sound: raw != null ? RawResourceAndroidNotificationSound(raw) : null,
+        playSound: entry != null && !silent,
+        sound: entry == null
+            ? null
+            : RawResourceAndroidNotificationSound(entry.androidRawResourceName),
       );
 
       iosDetails = const DarwinNotificationDetails(
@@ -278,11 +410,11 @@ class NotificationService
         presentSound: true,
       );
     } else if (Platform.isIOS) {
-      final sound = iosNotificationSoundFileName(soundFileName);
+      final sound = iosNotificationSoundFileName(soundId);
 
       iosDetails = DarwinNotificationDetails(
         presentAlert: true,
-        presentSound: true,
+        presentSound: sound != null,
         sound: sound,
       );
     } else {
@@ -338,6 +470,15 @@ class NotificationService
         await _scheduleLocked(current, zoneId, prefs);
       });
 
+  /// Settings-save preflight. Records the migration journal so the legacy
+  /// source survives the save; it never cancels, rewrites or creates channels.
+  /// The destructive migration runs later inside [_scheduleLocked].
+  Future<void> prepareAudioCatalog() => _syncLock.withLock(() async {
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.reload();
+        await _recordAudioMigrationJournal(prefs);
+      });
+
   /// Refreshes from persisted state only; safe for a headless WorkManager run.
   /// A missing location leaves the existing OS schedule untouched.
   Future<bool> scheduleCachedNotifications() => _syncLock.withLock(() async {
@@ -369,12 +510,15 @@ class NotificationService
     SharedPreferences prefs,
   ) async {
     final reconcileClock = Stopwatch()..start();
+    await _ensureInitialized();
+    final migration = await _prepareAudioMigration(prefs);
     await _reconciler.reconcileWith(() async {
       final pluginInitClock = Stopwatch()..start();
       await _ensureInitialized();
       _recordNotificationTiming('notification_plugin_init', pluginInitClock);
       final calculationPreferencesClock = Stopwatch()..start();
-      final voice = prefs.getString(kPrayerVoiceKey) ?? 'mishary.mp3';
+      final voice =
+          prefs.getString(kPrayerVoiceKey) ?? AudioCatalog.defaultAdhanId;
       final reminderEnabled = prefs.getBool(kPreFajrReminderEnabled) ?? true;
       final calculationSettings =
           PrayerCalculationSettingsRepository().loadFrom(prefs);
@@ -398,7 +542,100 @@ class NotificationService
           'prayer_schedule_calculation', calculationClock);
       return schedule;
     });
+    if (migration != null) {
+      await prefs.setInt(
+        AudioPreferenceMigration.versionPreferenceKey,
+        AudioPreferenceMigration.currentVersion,
+      );
+      await prefs.reload();
+      if (prefs.getInt(AudioPreferenceMigration.versionPreferenceKey) !=
+          AudioPreferenceMigration.currentVersion) {
+        throw StateError('Audio migration completion was not verified');
+      }
+    }
     _recordNotificationTiming('notification_reconciler_total', reconcileClock);
+  }
+
+  Future<AudioPreferenceMigrationJournal?> _prepareAudioMigration(
+    SharedPreferences prefs,
+  ) async {
+    final version = prefs.getInt(AudioPreferenceMigration.versionPreferenceKey);
+    final current = prefs.get(kPrayerVoiceKey);
+    final storedJournal = AudioPreferenceMigrationJournal.decode(
+      prefs.get(AudioPreferenceMigration.journalPreferenceKey),
+    );
+    final needsMigration = version != AudioPreferenceMigration.currentVersion ||
+        !AudioPreferenceMigration.isCurrentSelection(current);
+    if (!needsMigration && storedJournal == null) {
+      await _ensureAndroidChannels(legacyVoice: current);
+      return null;
+    }
+    if (!needsMigration) {
+      await _ensureAndroidChannels(
+        legacyVoice: storedJournal?.sourceValue ?? current,
+      );
+      return null;
+    }
+
+    final journal = (await _recordAudioMigrationJournal(prefs))!;
+    final target = AudioPreferenceMigration.recoveryTarget(
+      currentValue: current,
+      journal: journal,
+    );
+
+    // Read legacy restrictions, persist the canonical preference and apply the
+    // immutable v2 channels before the only destructive step: cancelling
+    // app-owned requests so the reconciler resubmits them with the new sound.
+    final channelPlan =
+        await _planAndroidChannels(legacyVoice: journal.sourceValue);
+    if (current != target) {
+      if (!await prefs.setString(kPrayerVoiceKey, target)) {
+        throw StateError('Audio preference migration write failed');
+      }
+    }
+    await prefs.reload();
+    if (prefs.getString(kPrayerVoiceKey) != target) {
+      throw StateError('Audio preference migration was not verified');
+    }
+    await _applyAndroidChannelPlan(channelPlan);
+    if (_isAndroid || Platform.isIOS) {
+      final pending = await pendingIds();
+      for (final id in pending) {
+        if (PrayerNotification.ownsId(id)) await cancel(id);
+      }
+    }
+    return journal;
+  }
+
+  /// Returns the verified journal for a pending migration, recording it first
+  /// if needed; null when no migration is pending.
+  Future<AudioPreferenceMigrationJournal?> _recordAudioMigrationJournal(
+    SharedPreferences prefs,
+  ) async {
+    final current = prefs.get(kPrayerVoiceKey);
+    final needsMigration =
+        prefs.getInt(AudioPreferenceMigration.versionPreferenceKey) !=
+                AudioPreferenceMigration.currentVersion ||
+            !AudioPreferenceMigration.isCurrentSelection(current);
+    if (!needsMigration) return null;
+    final stored = AudioPreferenceMigrationJournal.decode(
+      prefs.get(AudioPreferenceMigration.journalPreferenceKey),
+    );
+    if (stored != null) return stored;
+    final journal = AudioPreferenceMigration.createJournal(current);
+    final encoded = journal.encode();
+    if (!await prefs.setString(
+      AudioPreferenceMigration.journalPreferenceKey,
+      encoded,
+    )) {
+      throw StateError('Audio migration journal could not be recorded');
+    }
+    await prefs.reload();
+    if (prefs.getString(AudioPreferenceMigration.journalPreferenceKey) !=
+        encoded) {
+      throw StateError('Audio migration journal could not be verified');
+    }
+    return journal;
   }
 
   @override
@@ -416,22 +653,33 @@ class NotificationService
       notification.when,
       PrayerLocationZone.fromVerifiedId(notification.zoneId),
     );
-    final raw = _rawName(notification.soundFileName);
+    final entry = AudioCatalog.byId(notification.soundId);
+    final silent =
+        AudioPreferenceMigration.isSilentChoice(notification.soundId);
+    if (entry == null && !silent) {
+      throw ArgumentError.value(
+        notification.soundId,
+        'notification.soundId',
+        'Unknown audio catalog ID',
+      );
+    }
     final androidDetails = AndroidNotificationDetails(
-      'prayer_channel_$raw',
+      entry?.androidChannelId ?? 'prayer_reminder_channel',
       notification.isReminder ? 'تذكير' : 'أذان',
       importance: Importance.max,
       priority: Priority.high,
-      playSound: true,
-      sound: RawResourceAndroidNotificationSound(raw),
+      playSound: !silent,
+      sound: entry == null
+          ? null
+          : RawResourceAndroidNotificationSound(entry.androidRawResourceName),
     );
     final iosDetails = DarwinNotificationDetails(
       presentAlert: true,
-      presentSound: true,
-      sound: iosNotificationSoundFileName(notification.soundFileName),
+      presentSound: !silent,
+      sound: iosNotificationSoundFileName(notification.soundId),
     );
     final details = NotificationDetails(
-      android: Platform.isAndroid ? androidDetails : null,
+      android: _isAndroid ? androidDetails : null,
       iOS: Platform.isIOS ? iosDetails : null,
     );
 
@@ -445,28 +693,20 @@ class NotificationService
           androidScheduleMode: mode,
         );
 
-    final exact = Platform.isAndroid && await canScheduleExactAlarms();
-    if (!exact) {
-      await submit(AndroidScheduleMode.inexactAllowWhileIdle);
-      return;
-    }
-    try {
-      await submit(AndroidScheduleMode.exactAllowWhileIdle);
-    } on PlatformException catch (error) {
-      if (error.code != 'exact_alarms_not_permitted') rethrow;
-      await submit(AndroidScheduleMode.inexactAllowWhileIdle);
-    }
+    final exact = _isAndroid && await canScheduleExactAlarms();
+    await submitWithExactAlarmFallback(exactAllowed: exact, submit: submit);
   }
 
   /// Schedules one isolated test notification using the selected adhan channel.
   /// This is reachable only in a Debug build with an explicit Dart define.
   Future<void> scheduleDebugTestNotification({
-    required String soundFileName,
+    required String soundId,
   }) async {
     if (!kDebugMode || !prayerDebugNotificationTestEnabled) {
       throw StateError('Debug notification testing is not enabled');
     }
     await _ensureInitialized();
+    await _ensureAndroidChannelsForPersistedSelection();
     final zone = tz.local;
     await schedule(PrayerNotification(
       id: 0x3fffffff,
@@ -474,7 +714,7 @@ class NotificationService
       zoneId: zone.name,
       title: 'اختبار إشعار الأذان',
       body: 'تنبيه اختباري فقط، وليس موعد صلاة حقيقيًا.',
-      soundFileName: soundFileName,
+      soundId: soundId,
       isReminder: false,
     ));
   }
@@ -501,6 +741,4 @@ class NotificationService
     );
     _onDiagnosticTiming?.call(phase, elapsedMs);
   }
-
-  String _rawName(String fileName) => fileName.split('.').first;
 }

@@ -7,6 +7,7 @@ import 'package:prayer_times_app/data/repositories/prayer_calculation_settings_r
 import 'package:prayer_times_app/data/services/prayer_calculation.dart';
 import 'package:prayer_times_app/data/services/notification_service.dart'
     show kPrayerVoiceKey, kPreFajrReminderEnabled;
+import 'package:prayer_times_app/data/services/prayer_sync_lock.dart';
 import 'package:prayer_times_app/presentation/viewmodels/prayer_viewmodel.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 // The installed platform interface is used only for deterministic fault injection.
@@ -15,6 +16,15 @@ import 'package:shared_preferences_platform_interface/shared_preferences_platfor
 import 'package:timezone/data/latest_all.dart' as tzdata;
 
 import 'prayer_viewmodel_refresh_test.dart' show FakePrayerNotifications;
+
+class ImmediatePrayerSyncLock extends PrayerSyncLock {
+  @override
+  Future<T> withLock<T>(
+    Future<T> Function() action, {
+    Duration timeout = const Duration(seconds: 10),
+  }) =>
+      action();
+}
 
 class FaultSettingsStore extends SharedPreferencesStorePlatform {
   final data = <String, Object>{};
@@ -101,8 +111,9 @@ class CountingSettingsNotifications extends FakePrayerNotifications {
   }
 }
 
-Future<void> saveDraft() =>
-    PrayerCalculationSettingsRepository().saveAppSettings(
+Future<void> saveDraft() => PrayerCalculationSettingsRepository(
+      syncLock: ImmediatePrayerSyncLock(),
+    ).saveAppSettings(
       voice: 'yasir.mp3',
       preFajrReminder: true,
       calculation:
@@ -277,7 +288,7 @@ void main() {
       () async {
     final store = FaultSettingsStore()..install();
     final repo = PrayerCalculationSettingsRepository();
-    expect((await repo.loadAppSettings()).voice, 'mishary.mp3');
+    expect((await repo.loadAppSettings()).voice, 'adhan_madinah');
     expect((await repo.load()).asrSchool, AsrSchool.standard);
     for (final raw in [
       'not-json',

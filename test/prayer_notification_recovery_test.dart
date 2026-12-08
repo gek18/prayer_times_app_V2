@@ -42,7 +42,7 @@ void main() {
         zoneId: 'Europe/Istanbul',
         title: id == 1 ? 'reminder' : 'prayer',
         body: 'body',
-        soundFileName: id == 1 ? 'notification.mp3' : 'yasir.mp3',
+        soundId: id == 1 ? 'notification_pixabay_410276' : 'adhan_madinah',
         isReminder: id == 1,
       );
   final desired = [item(1), item(2), item(3)];
@@ -68,8 +68,9 @@ void main() {
       // A fresh worker/service restores again; stable IDs replace, not append.
       await recovery(g).reconcile(desired);
       expect(g.native.length, 3);
-      expect(g.native[desired.first.id]!.soundFileName, 'notification.mp3');
-      expect(g.native[desired.last.id]!.soundFileName, 'yasir.mp3');
+      expect(
+          g.native[desired.first.id]!.soundId, 'notification_pixabay_410276');
+      expect(g.native[desired.last.id]!.soundId, 'adhan_madinah');
       expect(g.native[desired.first.id]!.isReminder, isTrue);
       expect(g.native[desired.first.id]!.zoneId, 'Europe/Istanbul');
     });

@@ -26,7 +26,8 @@ import 'settings_persistence_reliability_test.dart'
         flushSettings,
         seededSettingsStore,
         ReadLocations,
-        CountingSettingsNotifications;
+        CountingSettingsNotifications,
+        ImmediatePrayerSyncLock;
 
 final settingsPreviewKey = GlobalKey();
 
@@ -63,7 +64,12 @@ Future<void> openSettings(WidgetTester tester,
   addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(ProviderScope(
     overrides: [
-      notificationServiceProvider.overrideWithValue(SettingsPermissions())
+      notificationServiceProvider.overrideWithValue(SettingsPermissions()),
+      prayerCalculationSettingsRepositoryProvider.overrideWithValue(
+        PrayerCalculationSettingsRepository(
+          syncLock: ImmediatePrayerSyncLock(),
+        ),
+      ),
     ],
     child: MaterialApp(
       locale: Locale(language),
@@ -183,7 +189,7 @@ void main() {
             isNotNull);
         expect(store.writes.length, writes);
         if (kind == 'partial') {
-          expect(find.text(l.settingsVoiceYasir), findsOneWidget);
+          expect(find.text(l.audioMadinah), findsOneWidget);
         }
       } finally {
         vm.dispose();
@@ -216,6 +222,24 @@ void main() {
     final save = tester.widget<LocationFlowAction>(
         find.byKey(const ValueKey('settings-save')));
     expect(save.onPressed, isNull);
+    expect(store.writes, isEmpty);
+  });
+
+  testWidgets('AUDIO-05 chooser shows five adhans with Madinah first',
+      (tester) async {
+    final store = seededSettingsStore()..install();
+    await openSettings(tester);
+    final l = settingsStrings(tester);
+    expect(find.text(l.audioMadinah), findsOneWidget);
+    await tapSettings(tester, 'settings-voice');
+    expect(find.text(l.audioMadinah), findsWidgets);
+    expect(find.text(l.audioBasrawi), findsOneWidget);
+    expect(find.text(l.audioKhawaj), findsOneWidget);
+    expect(find.text(l.audioAbdulazizRais), findsOneWidget);
+    expect(find.text(l.audioAbdullahRais), findsOneWidget);
+    expect(find.text(l.audioShortNotification), findsNothing);
+    expect(find.byKey(const ValueKey('settings-choice-4')), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-choice-5')), findsNothing);
     expect(store.writes, isEmpty);
   });
 
@@ -268,7 +292,7 @@ void main() {
         await tapSettings(tester, 'settings-storage-retry');
         expect(find.text(l.settingsLoadFailed), findsNothing);
         expect(find.text(l.settingsAsrHanafi), findsOneWidget);
-        expect(find.text(l.settingsVoiceYasir), findsOneWidget);
+        expect(find.text(l.audioMadinah), findsOneWidget);
         expect(
             tester
                 .widget<LocationFlowAction>(
@@ -323,7 +347,7 @@ void main() {
                 : l.settingsSavePartial),
             findsOneWidget);
         expect(find.text(l.settingsAsrHanafi), findsOneWidget);
-        expect(find.text(l.settingsVoiceYasir), findsOneWidget);
+        expect(find.text(l.audioMadinah), findsOneWidget);
         expect(synchronized, key == kPrayerVoiceKey ? 0 : 1);
         if (key == PrayerCalculationSettingsRepository.key && !throws) {
           await captureSettings(tester, 'settings-partial-save-en');
@@ -363,7 +387,7 @@ void main() {
     // Prove verification preserves the draft, even if storage differs.
     store.data['flutter.$kPrayerVoiceKey'] = 'naseer.mp3';
     await tapSettings(tester, 'settings-storage-retry');
-    expect(find.text(l.settingsVoiceYasir), findsOneWidget);
+    expect(find.text(l.audioMadinah), findsOneWidget);
     expect(find.text(l.settingsAsrHanafi), findsOneWidget);
     expect(synchronized, 1);
     await tapSettings(tester, 'settings-save');
@@ -384,7 +408,7 @@ void main() {
     expect(store.writes, isEmpty);
     store.failRead = false;
     await tapSettings(tester, 'settings-storage-retry');
-    expect(find.text(l.settingsVoiceYasir), findsOneWidget);
+    expect(find.text(l.audioMadinah), findsOneWidget);
     expect(store.writes, isEmpty);
   });
 

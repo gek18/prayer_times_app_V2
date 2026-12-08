@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'settings_widgets.dart';
@@ -18,6 +20,9 @@ import 'package:prayer_times_app/presentation/location_selection_page.dart';
 import 'package:prayer_times_app/core/theme/salat_design_tokens.dart';
 import 'package:prayer_times_app/core/config/external_links.dart';
 import 'package:prayer_times_app/presentation/settings/privacy_page.dart';
+import 'package:prayer_times_app/presentation/settings/audio_credits_page.dart';
+import 'package:prayer_times_app/data/audio/audio_catalog.dart';
+import 'package:prayer_times_app/data/audio/audio_preference_migration.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:developer' as developer;
@@ -39,24 +44,24 @@ class AppSettingsPage extends ConsumerStatefulWidget {
 class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
     with WidgetsBindingObserver {
   final List<String> muezzins = [
-    'yasir.mp3',
-    'naseer.mp3',
-    'mishary.mp3',
-    'abdulbasit.mp3',
-    'mekkah.mp3',
+    AudioCatalog.madinahId,
+    AudioCatalog.basrawiId,
+    AudioCatalog.khawajId,
+    AudioCatalog.abdulazizRaisId,
+    AudioCatalog.abdullahRaisId,
   ];
 
   AppLocalizations get _l10n => AppLocalizations.of(context);
 
   List<String> get muezzinNames => [
-        _l10n.settingsVoiceYasir,
-        _l10n.settingsVoiceNasser,
-        _l10n.settingsVoiceMishary,
-        _l10n.settingsVoiceAbdulBasit,
-        _l10n.settingsVoiceHaram,
+        _l10n.audioMadinah,
+        _l10n.audioBasrawi,
+        _l10n.audioKhawaj,
+        _l10n.audioAbdulazizRais,
+        _l10n.audioAbdullahRais,
       ];
 
-  String _selectedMuezzin = 'mishary.mp3';
+  String _selectedMuezzin = AudioCatalog.defaultAdhanId;
   bool _preFajrReminder = true;
 
   bool _notificationsEnabled = true;
@@ -268,8 +273,9 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
     _loadInFlight = true;
     setState(() => _loading = true);
     try {
-      final stored =
-          await PrayerCalculationSettingsRepository().loadAppSettings();
+      final stored = await ref
+          .read(prayerCalculationSettingsRepositoryProvider)
+          .loadAppSettings();
       if (!mounted) return;
       if (widget.viewModel?.storageReadFailed == true) {
         await widget.viewModel!.retryStorageRead();
@@ -290,7 +296,8 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
       setState(() {
         // A verification retry must not overwrite an existing unsaved draft.
         if (!_hasLoaded) {
-          _selectedMuezzin = stored.voice;
+          _selectedMuezzin =
+              AudioPreferenceMigration.migrateSelection(stored.voice);
           _preFajrReminder = stored.preFajrReminder;
           _asrSchool = stored.calculation.asrSchool;
           _latitudeRuleOverride = stored.calculation.latitudeRuleOverride;
@@ -338,15 +345,20 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
     try {
       var persisted = false;
       Future<void> persist() async {
-        await PrayerCalculationSettingsRepository().saveAppSettings(
-          voice: _selectedMuezzin,
-          preFajrReminder: _preFajrReminder,
-          calculation: PrayerCalculationPreferences(
-            asrSchool: _asrSchool,
-            latitudeRuleOverride: _latitudeRuleOverride,
-            minuteOffsets: offsets,
-          ),
-        );
+        if (Platform.isAndroid || Platform.isIOS) {
+          await ref.read(notificationServiceProvider).prepareAudioCatalog();
+        }
+        await ref
+            .read(prayerCalculationSettingsRepositoryProvider)
+            .saveAppSettings(
+              voice: _selectedMuezzin,
+              preFajrReminder: _preFajrReminder,
+              calculation: PrayerCalculationPreferences(
+                asrSchool: _asrSchool,
+                latitudeRuleOverride: _latitudeRuleOverride,
+                minuteOffsets: offsets,
+              ),
+            );
 
         persisted = true;
         _confirmedSave = true;
@@ -450,7 +462,7 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
   Future<void> _scheduleDebugTestNotification() async {
     try {
       await ref.read(notificationServiceProvider).scheduleDebugTestNotification(
-            soundFileName: _selectedMuezzin,
+            soundId: _selectedMuezzin,
           );
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -634,8 +646,12 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
           SettingsRow(
               key: const ValueKey('settings-voice'),
               title: l.settingsAdhanVoice,
-              summary:
-                  voiceIndex < 0 ? _selectedMuezzin : muezzinNames[voiceIndex],
+              summary: voiceIndex < 0 &&
+                      _selectedMuezzin == AudioCatalog.shortNotificationId
+                  ? _l10n.audioShortNotification
+                  : voiceIndex < 0
+                      ? _selectedMuezzin
+                      : muezzinNames[voiceIndex],
               icon: Icons.record_voice_over_outlined,
               onTap: busy
                   ? null
@@ -683,6 +699,15 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
         ],
         SizedBox(height: t.space6),
         SettingsGroup(title: l.privacySupportGroup, children: [
+          SettingsRow(
+              key: const ValueKey('settings-audio-credits'),
+              title: l.audioCreditsTitle,
+              icon: Icons.library_music_outlined,
+              onTap: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const AudioCreditsPage(),
+                    ),
+                  )),
           SettingsRow(
               key: const ValueKey('settings-privacy'),
               title: l.privacyTitle,

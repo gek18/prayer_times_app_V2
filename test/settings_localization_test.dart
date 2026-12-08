@@ -8,12 +8,16 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:prayer_times_app/core/theme/salat_design_tokens.dart';
 import 'package:prayer_times_app/core/services/notification_permission_coordinator.dart';
+import 'package:prayer_times_app/data/audio/audio_catalog.dart';
 import 'package:prayer_times_app/data/repositories/prayer_calculation_settings_repository.dart';
 import 'package:prayer_times_app/data/services/notification_service.dart';
 import 'package:prayer_times_app/data/services/prayer_calculation.dart';
 import 'package:prayer_times_app/l10n/app_localizations.dart';
 import 'package:prayer_times_app/presentation/settings/app_settings_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'settings_persistence_reliability_test.dart'
+    show ImmediatePrayerSyncLock;
 
 class _Permissions extends NotificationService {
   _Permissions(this.notifications, this.exact);
@@ -62,7 +66,12 @@ Future<AppLocalizations> _open(WidgetTester tester, String language,
   await tester.pumpWidget(ProviderScope(
     overrides: [
       notificationServiceProvider.overrideWithValue(
-          notificationService ?? _Permissions(notifications, exact))
+          notificationService ?? _Permissions(notifications, exact)),
+      prayerCalculationSettingsRepositoryProvider.overrideWithValue(
+        PrayerCalculationSettingsRepository(
+          syncLock: ImmediatePrayerSyncLock(),
+        ),
+      ),
     ],
     child: MaterialApp(
       locale: Locale(language),
@@ -121,11 +130,11 @@ void main() {
       expect(find.text(l10n.settingsAsr), findsOneWidget);
       expect(find.text(l10n.settingsHighLatitude), findsOneWidget);
       expect(find.text(l10n.settingsAsrStandard), findsOneWidget);
-      expect(find.text(l10n.settingsVoiceMishary), findsOneWidget);
+      expect(find.text(l10n.audioMadinah), findsOneWidget);
       for (final choice in [
         ('settings-asr', 1),
         ('settings-latitude', 2),
-        ('settings-voice', 0)
+        ('settings-voice', 1)
       ]) {
         await tester.ensureVisible(find.byKey(ValueKey(choice.$1)));
         await tester.tap(find.byKey(ValueKey(choice.$1)));
@@ -169,7 +178,7 @@ void main() {
       expect(saved.latitudeRuleOverride, LatitudeRule.seventhOfNight);
       expect(saved.minuteOffsets[PrayerEvent.fajr], -180);
       expect((await SharedPreferences.getInstance()).getString(kPrayerVoiceKey),
-          'yasir.mp3');
+          AudioCatalog.basrawiId);
       expect(tester.takeException(), isNull);
     });
 

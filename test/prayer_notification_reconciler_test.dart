@@ -39,7 +39,7 @@ PrayerNotification notification(int id) => PrayerNotification(
       zoneId: 'Europe/Istanbul',
       title: 'prayer',
       body: 'body',
-      soundFileName: 'mishary.mp3',
+      soundId: 'adhan_madinah',
       isReminder: false,
     );
 

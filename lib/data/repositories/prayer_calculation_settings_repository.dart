@@ -1,10 +1,13 @@
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../services/prayer_calculation.dart';
+import '../services/prayer_sync_lock.dart';
 import '../services/notification_service.dart'
     show kPrayerVoiceKey, kPreFajrReminderEnabled;
+import '../audio/audio_catalog.dart';
 
 enum SettingsPersistenceOutcome {
   saved,
@@ -13,6 +16,11 @@ enum SettingsPersistenceOutcome {
   partial,
   indeterminate
 }
+
+final prayerCalculationSettingsRepositoryProvider =
+    Provider<PrayerCalculationSettingsRepository>(
+  (ref) => PrayerCalculationSettingsRepository(),
+);
 
 class StoredAppSettings {
   const StoredAppSettings(this.voice, this.preFajrReminder, this.calculation);
@@ -31,7 +39,11 @@ class SettingsPersistenceFailure implements Exception {
 }
 
 class PrayerCalculationSettingsRepository {
+  PrayerCalculationSettingsRepository({PrayerSyncLock? syncLock})
+      : _syncLock = syncLock ?? PrayerSyncLock();
+
   static const key = 'prayer_calculation_preferences_v1';
+  final PrayerSyncLock _syncLock;
 
   Future<StoredAppSettings> loadAppSettings() async {
     final prefs = await SharedPreferences.getInstance();
@@ -41,7 +53,7 @@ class PrayerCalculationSettingsRepository {
 
   StoredAppSettings _appSettingsFrom(SharedPreferences prefs) =>
       StoredAppSettings(
-        prefs.getString(kPrayerVoiceKey) ?? 'mishary.mp3',
+        prefs.getString(kPrayerVoiceKey) ?? AudioCatalog.defaultAdhanId,
         prefs.getBool(kPreFajrReminderEnabled) ?? true,
         loadFrom(prefs),
       );
@@ -56,6 +68,17 @@ class PrayerCalculationSettingsRepository {
   /// writes, not a transaction. A rejected response never counts as success,
   /// even if a later platform read observes the intended value.
   Future<void> saveAppSettings({
+    required String voice,
+    required bool preFajrReminder,
+    required PrayerCalculationPreferences calculation,
+  }) =>
+      _syncLock.withLock(() => _saveAppSettingsLocked(
+            voice: voice,
+            preFajrReminder: preFajrReminder,
+            calculation: calculation,
+          ));
+
+  Future<void> _saveAppSettingsLocked({
     required String voice,
     required bool preFajrReminder,
     required PrayerCalculationPreferences calculation,

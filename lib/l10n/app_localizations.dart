@@ -1353,6 +1353,42 @@ abstract class AppLocalizations {
   /// **'Adhan and notifications'**
   String get settingsAdhanNotifications;
 
+  /// Approved Madinah adhan recording display name. Stable ID is adhan_madinah.
+  ///
+  /// In en, this message translates to:
+  /// **'Madinah Adhan'**
+  String get audioMadinah;
+
+  /// Approved adhan recording by Ahmad Abdullah Basrawi.
+  ///
+  /// In en, this message translates to:
+  /// **'Ahmad Abdullah Basrawi'**
+  String get audioBasrawi;
+
+  /// Approved adhan recording by Tawfiq Abdul Hafiz Khawaj.
+  ///
+  /// In en, this message translates to:
+  /// **'Tawfiq Abdul Hafiz Khawaj'**
+  String get audioKhawaj;
+
+  /// Approved adhan recording by Abdulaziz Asad Rais.
+  ///
+  /// In en, this message translates to:
+  /// **'Abdulaziz Asad Rais'**
+  String get audioAbdulazizRais;
+
+  /// Approved adhan recording by Abdullah Asad Rais.
+  ///
+  /// In en, this message translates to:
+  /// **'Abdullah Asad Rais'**
+  String get audioAbdullahRais;
+
+  /// Functional short notification sound, not an adhan selection.
+  ///
+  /// In en, this message translates to:
+  /// **'Short notification sound'**
+  String get audioShortNotification;
+
   /// No description provided for @settingsAbout.
   ///
   /// In en, this message translates to:
@@ -1682,6 +1718,120 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Settings were saved, but prayer times or reminders could not be refreshed. Retry synchronization.'**
   String get settingsSavedSyncWarning;
+
+  /// No description provided for @audioCreditsTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Audio credits'**
+  String get audioCreditsTitle;
+
+  /// No description provided for @audioCreditsIntro.
+  ///
+  /// In en, this message translates to:
+  /// **'Sources, usage terms and the changes made to the recordings included in this app.'**
+  String get audioCreditsIntro;
+
+  /// No description provided for @audioCreditMadinahTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Madinah Adhan — ejaz215'**
+  String get audioCreditMadinahTitle;
+
+  /// No description provided for @audioCreditMadinahDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Call to prayer recording from the Prophet’s Mosque, Wikimedia Commons item 33937. Android uses the original Ogg file. The iOS notification excerpt is 0–20.60 seconds, converted to mono IMA4 CAF by Salat Time. Attribution: “Call to prayer from the Prophet’s Mosque (33937), by ejaz215.” No endorsement is implied.'**
+  String get audioCreditMadinahDetails;
+
+  /// No description provided for @audioCreditBasrawiTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Ahmed Abdullah Basrawi — IslamHouse attachment 1'**
+  String get audioCreditBasrawiTitle;
+
+  /// No description provided for @audioCreditKhawajTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Tawfiq Abdul Hafiz Khawaj — IslamHouse attachment 2'**
+  String get audioCreditKhawajTitle;
+
+  /// No description provided for @audioCreditAbdulazizTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Abdulaziz Asaad Rais — IslamHouse attachment 5'**
+  String get audioCreditAbdulazizTitle;
+
+  /// No description provided for @audioCreditAbdullahTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Abdullah Asaad Rais — IslamHouse attachment 6'**
+  String get audioCreditAbdullahTitle;
+
+  /// No description provided for @audioCreditBasrawiDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'IslamHouse multi-voice Adhan collection, attachment 1. Android: 132.885-second, 160 kbps MP3 encode with −2.758 dB static gain. iOS: 0–28.05-second mono IMA4 CAF excerpt with −1.828 dB gain. Excerpt independently prepared by Salat Time; not an IslamHouse-issued or endorsed edition.'**
+  String get audioCreditBasrawiDetails;
+
+  /// No description provided for @audioCreditKhawajDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'IslamHouse multi-voice Adhan collection, attachment 2. Android: 190.224-second, 160 kbps MP3 encode with −1.833 dB static gain. iOS: 0–22.50-second mono IMA4 CAF excerpt with −1.167 dB gain. Excerpt independently prepared by Salat Time; not an IslamHouse-issued or endorsed edition.'**
+  String get audioCreditKhawajDetails;
+
+  /// No description provided for @audioCreditAbdulazizDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'IslamHouse multi-voice Adhan collection, attachment 5. Android: 127.112-second, 160 kbps MP3 encode with −1.709 dB static gain. iOS: 0–16.80-second mono IMA4 CAF excerpt with −0.348 dB gain. Excerpt independently prepared by Salat Time; not an IslamHouse-issued or endorsed edition.'**
+  String get audioCreditAbdulazizDetails;
+
+  /// No description provided for @audioCreditAbdullahDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'IslamHouse multi-voice Adhan collection, attachment 6. Android: 131.135-second, 160 kbps MP3 encode with −1.759 dB static gain. iOS: 0–18.55-second mono IMA4 CAF excerpt with −1.108 dB gain. Excerpt independently prepared by Salat Time; not an IslamHouse-issued or endorsed edition.'**
+  String get audioCreditAbdullahDetails;
+
+  /// No description provided for @audioCreditNotificationTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Short notification — RibhavAgrawal via Pixabay, item 410276'**
+  String get audioCreditNotificationTitle;
+
+  /// No description provided for @audioCreditNotificationDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'By RibhavAgrawal, Pixabay item 410276. Android: 4.032-second, 160 kbps MP3 with −1.635 dB static gain. iOS: 4.032-second mono IMA4 CAF with −1.135 dB gain. Used only for functional notification playback; the app does not provide standalone download, export or redistribution of this sound. No endorsement is implied.'**
+  String get audioCreditNotificationDetails;
+
+  /// No description provided for @audioCreditRightsNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Use is subject to the linked terms and applicable rights. A source listing does not itself establish every performer or master-rights authorization.'**
+  String get audioCreditRightsNote;
+
+  /// No description provided for @audioCreditSource.
+  ///
+  /// In en, this message translates to:
+  /// **'Recording source'**
+  String get audioCreditSource;
+
+  /// No description provided for @audioCreditCcBy.
+  ///
+  /// In en, this message translates to:
+  /// **'Creative Commons Attribution 3.0 (CC BY 3.0)'**
+  String get audioCreditCcBy;
+
+  /// No description provided for @audioCreditIslamHousePolicy.
+  ///
+  /// In en, this message translates to:
+  /// **'IslamHouse content usage policy'**
+  String get audioCreditIslamHousePolicy;
+
+  /// No description provided for @audioCreditPixabayTerms.
+  ///
+  /// In en, this message translates to:
+  /// **'Pixabay Content License and terms'**
+  String get audioCreditPixabayTerms;
 }
 
 class _AppLocalizationsDelegate

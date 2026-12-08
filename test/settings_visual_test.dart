@@ -8,6 +8,7 @@ import 'package:google_fonts/google_fonts.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:prayer_times_app/core/theme/salat_design_tokens.dart';
 import 'package:prayer_times_app/core/services/ads_consent_coordinator.dart';
+import 'package:prayer_times_app/data/audio/audio_catalog.dart';
 import 'package:prayer_times_app/data/repositories/location_repository.dart';
 import 'package:prayer_times_app/data/repositories/prayer_calculation_settings_repository.dart';
 import 'package:prayer_times_app/data/services/notification_service.dart';
@@ -25,6 +26,8 @@ import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'prayer_viewmodel_refresh_test.dart'
     show FakeLocationRepository, FakePrayerNotifications;
 import 'helpers/rtl_rendering_test_utils.dart';
+import 'settings_persistence_reliability_test.dart'
+    show ImmediatePrayerSyncLock;
 
 class _Permissions extends NotificationService {
   int checks = 0;
@@ -169,6 +172,11 @@ Future<PrayerViewModel> _open(WidgetTester tester, Size size,
             .overrideWithValue(permissions ?? _Permissions()),
         if (consentCoordinator != null)
           adsConsentCoordinatorProvider.overrideWithValue(consentCoordinator),
+        prayerCalculationSettingsRepositoryProvider.overrideWithValue(
+          PrayerCalculationSettingsRepository(
+            syncLock: ImmediatePrayerSyncLock(),
+          ),
+        ),
       ],
       child: RepaintBoundary(
           key: const ValueKey('settings-capture'),
@@ -597,11 +605,11 @@ void main() {
       (tester) async {
     final vm = await _open(tester, const Size(390, 844));
     const ids = [
-      'yasir.mp3',
-      'naseer.mp3',
-      'mishary.mp3',
-      'abdulbasit.mp3',
-      'mekkah.mp3'
+      AudioCatalog.madinahId,
+      AudioCatalog.basrawiId,
+      AudioCatalog.khawajId,
+      AudioCatalog.abdulazizRaisId,
+      AudioCatalog.abdullahRaisId,
     ];
     for (var i = 0; i < ids.length; i++) {
       await _tap(tester, 'settings-voice');

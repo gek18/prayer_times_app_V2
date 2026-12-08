@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:prayer_times_app/data/services/prayer_calculation.dart';
 import 'package:prayer_times_app/data/services/prayer_schedule.dart';
+import 'package:prayer_times_app/data/audio/audio_catalog.dart';
 import 'package:timezone/data/latest_all.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
@@ -15,16 +16,19 @@ void main() {
     final schedule = PrayerSchedule.upcoming(
       coordinates: coordinates,
       now: now,
-      voice: 'mishary.mp3',
+      voice: AudioCatalog.defaultAdhanId,
       preFajrReminder: true,
     );
     final tomorrowFajr = prayerTimesForDate(coordinates, tomorrow).fajr;
     final yesterdayFajr = prayerTimesForDate(coordinates, now).fajr;
 
     expect(schedule.first.title, 'تذكير قبل الفجر');
+    expect(schedule.first.soundId, AudioCatalog.shortNotificationId);
+    expect(schedule.first.isReminder, isTrue);
     expect(schedule.first.when,
         tomorrowFajr.subtract(const Duration(minutes: 10)));
     expect(schedule[1].when, tomorrowFajr);
+    expect(schedule[1].soundId, AudioCatalog.defaultAdhanId);
     expect(schedule[1].when, isNot(yesterdayFajr.add(const Duration(days: 1))));
   });
 
@@ -37,9 +41,9 @@ void main() {
           preFajrReminder: true,
         );
 
-    final first = build('mishary.mp3');
-    final second = build('mishary.mp3');
-    final changedVoice = build('mekkah.mp3');
+    final first = build(AudioCatalog.defaultAdhanId);
+    final second = build(AudioCatalog.defaultAdhanId);
+    final changedVoice = build(AudioCatalog.basrawiId);
 
     expect(first, hasLength(PrayerSchedule.maxPendingAndroid));
     expect(first.map((n) => n.id).toSet(), hasLength(first.length));
@@ -54,7 +58,7 @@ void main() {
     final schedule = PrayerSchedule.upcoming(
       coordinates: coordinates,
       now: DateTime(2026, 1, 1),
-      voice: 'mishary.mp3',
+      voice: AudioCatalog.defaultAdhanId,
       preFajrReminder: true,
       maxPending: PrayerSchedule.maxPendingIos,
     );
@@ -68,13 +72,13 @@ void main() {
     final first = PrayerSchedule.upcoming(
       coordinates: coordinates,
       now: now,
-      voice: 'mishary.mp3',
+      voice: AudioCatalog.defaultAdhanId,
       preFajrReminder: false,
     );
     final moved = PrayerSchedule.upcoming(
       coordinates: PrayerCoordinates(40.0, 29.9, countryCode: 'TR'),
       now: now,
-      voice: 'mishary.mp3',
+      voice: AudioCatalog.defaultAdhanId,
       preFajrReminder: false,
     );
 
@@ -90,7 +94,7 @@ void main() {
       coordinates:
           const PrayerCoordinates(42.3314, -83.0458, countryCode: 'US'),
       now: now,
-      voice: 'mishary.mp3',
+      voice: AudioCatalog.defaultAdhanId,
       preFajrReminder: false,
       zoneId: 'America/Detroit',
     );
@@ -98,7 +102,7 @@ void main() {
       coordinates:
           const PrayerCoordinates(42.3174, -83.0364, countryCode: 'CA'),
       now: now,
-      voice: 'mishary.mp3',
+      voice: AudioCatalog.defaultAdhanId,
       preFajrReminder: false,
       zoneId: 'America/Toronto',
     );

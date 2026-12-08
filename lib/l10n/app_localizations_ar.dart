@@ -714,6 +714,24 @@ class AppLocalizationsAr extends AppLocalizations {
   String get settingsAdhanNotifications => 'الأذان والإشعارات';
 
   @override
+  String get audioMadinah => 'أذان المدينة المنورة';
+
+  @override
+  String get audioBasrawi => 'أحمد عبد الله بصراوي';
+
+  @override
+  String get audioKhawaj => 'توفيق عبد الحفيظ خوج';
+
+  @override
+  String get audioAbdulazizRais => 'عبد العزيز أسعد ريس';
+
+  @override
+  String get audioAbdullahRais => 'عبد الله أسعد ريس';
+
+  @override
+  String get audioShortNotification => 'صوت إشعار قصير';
+
+  @override
   String get settingsAbout => 'حول التطبيق';
 
   @override
@@ -904,4 +922,74 @@ class AppLocalizationsAr extends AppLocalizations {
   @override
   String get settingsSavedSyncWarning =>
       'تم حفظ الإعدادات، لكن تعذّر تحديث المواقيت أو التذكيرات. أعد محاولة المزامنة.';
+
+  @override
+  String get audioCreditsTitle => 'مصادر المقاطع الصوتية';
+
+  @override
+  String get audioCreditsIntro =>
+      'مصادر التسجيلات وشروط استخدامها والتعديلات التي أُجريت عليها في هذا التطبيق.';
+
+  @override
+  String get audioCreditMadinahTitle => 'أذان المدينة المنورة — ejaz215';
+
+  @override
+  String get audioCreditMadinahDetails =>
+      'تسجيل الأذان من المسجد النبوي، عنصر ويكيميديا كومنز 33937. يستخدم أندرويد ملف Ogg الأصلي. أما مقتطف إشعارات iOS من 0 إلى 20.60 ثانية، فقد جهزه تطبيق Salat Time بصيغة IMA4 CAF أحادية القناة. النسبة: «الأذان من المسجد النبوي (33937)، بواسطة ejaz215». لا توجد دلالة على التأييد.';
+
+  @override
+  String get audioCreditBasrawiTitle =>
+      'أحمد عبد الله بصراوي — إسلام هاوس، المرفق 1';
+
+  @override
+  String get audioCreditKhawajTitle =>
+      'توفيق عبد الحفيظ خوج — إسلام هاوس، المرفق 2';
+
+  @override
+  String get audioCreditAbdulazizTitle =>
+      'عبد العزيز أسعد ريس — إسلام هاوس، المرفق 5';
+
+  @override
+  String get audioCreditAbdullahTitle =>
+      'عبد الله أسعد ريس — إسلام هاوس، المرفق 6';
+
+  @override
+  String get audioCreditBasrawiDetails =>
+      'مجموعة إسلام هاوس متعددة الأصوات للأذان، المرفق 1. أندرويد: ترميز MP3 مدته 132.885 ثانية ومعدل 160 كيلوبت/ث مع كسب ثابت −2.758 ديسيبل. iOS: مقتطف IMA4 CAF أحادي القناة من 0 إلى 28.05 ثانية مع كسب −1.828 ديسيبل. جهز Salat Time المقتطف بشكل مستقل؛ وهذه النسخة ليست صادرة عن إسلام هاوس أو معتمدة منه.';
+
+  @override
+  String get audioCreditKhawajDetails =>
+      'مجموعة إسلام هاوس متعددة الأصوات للأذان، المرفق 2. أندرويد: ترميز MP3 مدته 190.224 ثانية ومعدل 160 كيلوبت/ث مع كسب ثابت −1.833 ديسيبل. iOS: مقتطف IMA4 CAF أحادي القناة من 0 إلى 22.50 ثانية مع كسب −1.167 ديسيبل. جهز Salat Time المقتطف بشكل مستقل؛ وهذه النسخة ليست صادرة عن إسلام هاوس أو معتمدة منه.';
+
+  @override
+  String get audioCreditAbdulazizDetails =>
+      'مجموعة إسلام هاوس متعددة الأصوات للأذان، المرفق 5. أندرويد: ترميز MP3 مدته 127.112 ثانية ومعدل 160 كيلوبت/ث مع كسب ثابت −1.709 ديسيبل. iOS: مقتطف IMA4 CAF أحادي القناة من 0 إلى 16.80 ثانية مع كسب −0.348 ديسيبل. جهز Salat Time المقتطف بشكل مستقل؛ وهذه النسخة ليست صادرة عن إسلام هاوس أو معتمدة منه.';
+
+  @override
+  String get audioCreditAbdullahDetails =>
+      'مجموعة إسلام هاوس متعددة الأصوات للأذان، المرفق 6. أندرويد: ترميز MP3 مدته 131.135 ثانية ومعدل 160 كيلوبت/ث مع كسب ثابت −1.759 ديسيبل. iOS: مقتطف IMA4 CAF أحادي القناة من 0 إلى 18.55 ثانية مع كسب −1.108 ديسيبل. جهز Salat Time المقتطف بشكل مستقل؛ وهذه النسخة ليست صادرة عن إسلام هاوس أو معتمدة منه.';
+
+  @override
+  String get audioCreditNotificationTitle =>
+      'إشعار قصير — RibhavAgrawal عبر Pixabay، العنصر 410276';
+
+  @override
+  String get audioCreditNotificationDetails =>
+      'بواسطة RibhavAgrawal، عنصر Pixabay رقم 410276. أندرويد: ملف MP3 مدته 4.032 ثوانٍ ومعدل 160 كيلوبت/ث مع كسب ثابت −1.635 ديسيبل. iOS: ملف IMA4 CAF أحادي القناة بالمدة نفسها مع كسب −1.135 ديسيبل. يُستخدم فقط لتشغيل الإشعارات الوظيفية؛ ولا يتيح التطبيق تنزيل هذا الصوت منفصلًا أو تصديره أو إعادة توزيعه. لا توجد دلالة على التأييد.';
+
+  @override
+  String get audioCreditRightsNote =>
+      'يخضع الاستخدام للشروط المرتبطة والحقوق المنطبقة. وجود التسجيل في مصدر ما لا يثبت وحده جميع تصاريح حقوق الأداء أو التسجيل الأصلي.';
+
+  @override
+  String get audioCreditSource => 'مصدر التسجيل';
+
+  @override
+  String get audioCreditCcBy => 'المشاع الإبداعي: النسب 3.0 (CC BY 3.0)';
+
+  @override
+  String get audioCreditIslamHousePolicy => 'سياسة استخدام محتوى إسلام هاوس';
+
+  @override
+  String get audioCreditPixabayTerms => 'رخصة وشروط محتوى Pixabay';
 }

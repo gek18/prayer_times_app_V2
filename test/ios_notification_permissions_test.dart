@@ -1,5 +1,7 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:prayer_times_app/data/audio/audio_catalog.dart';
 import 'package:prayer_times_app/data/services/notification_service.dart';
 
 NotificationsEnabledOptions _status({
@@ -82,6 +84,114 @@ void main() {
     });
   });
 
+  group('exact alarm scheduling fallback', () {
+    test('uses inexact scheduling when exact alarms are unavailable', () async {
+      final modes = <AndroidScheduleMode>[];
+      await submitWithExactAlarmFallback(
+        exactAllowed: false,
+        submit: (mode) async => modes.add(mode),
+      );
+      expect(modes, [AndroidScheduleMode.inexactAllowWhileIdle]);
+    });
+
+    test('uses exact scheduling when allowed', () async {
+      final modes = <AndroidScheduleMode>[];
+      await submitWithExactAlarmFallback(
+        exactAllowed: true,
+        submit: (mode) async => modes.add(mode),
+      );
+      expect(modes, [AndroidScheduleMode.exactAllowWhileIdle]);
+    });
+
+    test('falls back only for the exact alarm permission race', () async {
+      final modes = <AndroidScheduleMode>[];
+      await submitWithExactAlarmFallback(
+        exactAllowed: true,
+        submit: (mode) async {
+          modes.add(mode);
+          if (mode == AndroidScheduleMode.exactAllowWhileIdle) {
+            throw PlatformException(code: 'exact_alarms_not_permitted');
+          }
+        },
+      );
+      expect(modes, [
+        AndroidScheduleMode.exactAllowWhileIdle,
+        AndroidScheduleMode.inexactAllowWhileIdle,
+      ]);
+    });
+
+    test('propagates unrelated exact scheduling failures', () async {
+      await expectLater(
+        submitWithExactAlarmFallback(
+          exactAllowed: true,
+          submit: (_) async => throw PlatformException(code: 'other_error'),
+        ),
+        throwsA(isA<PlatformException>()),
+      );
+    });
+  });
+
+  group('Android versioned audio channels', () {
+    final service = NotificationService();
+
+    test('copies a legacy sound channel setting to a new resource channel', () {
+      const legacy = AndroidNotificationChannel(
+        'prayer_channel_mishary',
+        'Legacy adhan',
+        importance: Importance.low,
+        playSound: true,
+        sound: RawResourceAndroidNotificationSound('mishary'),
+        enableVibration: true,
+        showBadge: false,
+        bypassDnd: true,
+        enableLights: true,
+        ledColor: Color(0xff12ab34),
+      );
+
+      final replacement = service.migrateAndroidNotificationChannel(
+        AudioCatalog.entries.first,
+        legacy,
+      );
+
+      expect(replacement.id, 'prayer_audio_v2_adhan_madinah');
+      expect(replacement.importance, Importance.low);
+      expect(replacement.bypassDnd, isTrue);
+      expect(replacement.playSound, isTrue);
+      expect(replacement.sound, isA<RawResourceAndroidNotificationSound>());
+      expect(
+        (replacement.sound! as RawResourceAndroidNotificationSound).sound,
+        'madinah',
+      );
+      expect(replacement.enableVibration, isTrue);
+      expect(replacement.showBadge, isFalse);
+      expect(replacement.enableLights, isTrue);
+      expect(replacement.ledColor, const Color(0xff12ab34));
+    });
+
+    test('keeps a user-muted legacy channel muted after migration', () {
+      const legacy = AndroidNotificationChannel(
+        'prayer_channel_mishary',
+        'Legacy adhan',
+        importance: Importance.min,
+        playSound: false,
+        enableVibration: false,
+        showBadge: false,
+      );
+
+      final replacement = service.migrateAndroidNotificationChannel(
+        AudioCatalog.shortNotification,
+        legacy,
+      );
+
+      expect(replacement.id, 'prayer_audio_v2_notification_pixabay_410276');
+      expect(replacement.importance, Importance.min);
+      expect(replacement.playSound, isFalse);
+      expect(replacement.sound, isNull);
+      expect(replacement.enableVibration, isFalse);
+      expect(replacement.showBadge, isFalse);
+    });
+  });
+
   group('iOS notification permission status', () {
     test('accepts authorized notifications', () {
       expect(
@@ -108,27 +218,31 @@ void main() {
     });
   });
 
-  group('iOS notification sound filenames', () {
-    test('uses the selected muezzin CAF for each voice', () {
+  group('iOS notification sound catalog mapping', () {
+    test('maps each approved adhan ID to its notification CAF', () {
       const voices = {
-        'yasir.mp3': 'yasir.caf',
-        'naseer.mp3': 'naseer.caf',
-        'mishary.mp3': 'mishary.caf',
-        'abdulbasit.mp3': 'abdulbasit.caf',
-        'mekkah.mp3': 'mekkah.caf',
+        'adhan_madinah': 'madinah_ima4.caf',
+        'adhan_basrawi': 'basrawi_ima4.caf',
+        'adhan_khawaj': 'khawaj_ima4.caf',
+        'adhan_abdulaziz_rais': 'aziz_rais_ima4.caf',
+        'adhan_abdullah_rais': 'abdullah_rais_ima4.caf',
       };
 
       for (final entry in voices.entries) {
         expect(iosNotificationSoundFileName(entry.key), entry.value);
-        expect(
-            iosNotificationSoundFileName(entry.key), isNot('notification.caf'));
+        expect(iosNotificationSoundFileName(entry.key),
+            isNot('notification_pixabay_410276_ima4.caf'));
       }
     });
 
-    test('keeps the independent short notification sound as the default', () {
-      expect(iosNotificationSoundFileName(null), 'notification.caf');
+    test('uses the short sound only for its functional notification ID', () {
+      expect(iosNotificationSoundFileName(null), isNull);
       expect(
-          iosNotificationSoundFileName('notification.mp3'), 'notification.caf');
+        iosNotificationSoundFileName('notification_pixabay_410276'),
+        'notification_pixabay_410276_ima4.caf',
+      );
+      expect(iosNotificationSoundFileName('silent'), isNull);
+      expect(iosNotificationSoundFileName('unknown'), isNull);
     });
   });
 }
