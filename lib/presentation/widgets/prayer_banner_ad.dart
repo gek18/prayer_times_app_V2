@@ -71,7 +71,7 @@ class _PrayerBannerAdState extends ConsumerState<PrayerBannerAd>
     WidgetsBinding.instance.addObserver(this);
     _consent = ref.read(adsConsentCoordinatorProvider);
     _retry = BannerRetryController(
-      canRetry: () => mounted && _isInForeground && _consent.canRecoverAds,
+      canRetry: () => mounted && _isInForeground && _consent.canRecoverAdLoads,
       onRetry: () => unawaited(_loadBanner(
         ensureReadiness: !_consent.adsAuthorized,
         recoverAuthorization: true,
@@ -88,7 +88,7 @@ class _PrayerBannerAdState extends ConsumerState<PrayerBannerAd>
       _bannerAd?.dispose();
       _bannerAd = null;
       if (mounted) setState(() => _isLoaded = false);
-      if (_consent.canRecoverAds) _retry.schedule();
+      if (_consent.canRecoverAdLoads) _retry.schedule();
     } else if (_isInForeground) {
       unawaited(_loadBanner(ensureReadiness: false));
     }
@@ -135,14 +135,14 @@ class _PrayerBannerAdState extends ConsumerState<PrayerBannerAd>
     if (!_isInForeground) {
       _loading = false;
       _activeRequestGeneration = null;
-      if (_consent.canRecoverAds) _retry.schedule();
+      if (_consent.canRecoverAdLoads) _retry.schedule();
       return;
     }
     if (!sdkReady || !_consent.adsAuthorized) {
       _loading = false;
       _activeRequestGeneration = null;
       developer.log('[AdMob] banner skipped; SDK not ready or consent denied');
-      if (_consent.canRecoverAds) _scheduleRetry(generation);
+      if (_consent.canRecoverAdLoads) _scheduleRetry(generation);
       return;
     }
 
@@ -226,7 +226,7 @@ class _PrayerBannerAdState extends ConsumerState<PrayerBannerAd>
     if (mounted && _bannerAd == null) {
       if (_consent.adsAuthorized) {
         unawaited(_loadBanner(ensureReadiness: false));
-      } else if (_consent.canRecoverAds) {
+      } else if (_consent.canRecoverAdLoads) {
         _retry.schedule();
       }
     }
@@ -245,7 +245,7 @@ class _PrayerBannerAdState extends ConsumerState<PrayerBannerAd>
     } else if (_bannerAd == null &&
         !_loading &&
         !_permanentLoadFailure &&
-        _consent.canRecoverAds) {
+        _consent.canRecoverAdLoads) {
       unawaited(_loadBanner());
     }
   }

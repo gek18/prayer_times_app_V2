@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:prayer_times_app/core/services/ads_consent_coordinator.dart';
@@ -8,6 +9,8 @@ import 'package:prayer_times_app/core/services/notification_permission_coordinat
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
   group('AdsConsentCoordinator', () {
     test('applies platform privacy settings before UMP and ad initialization',
         () async {
@@ -189,35 +192,349 @@ void main() {
 
     test('refresh failure may use UMP cached authorization with NPA requests',
         () async {
+      final recovery = _FakeConsentRecoveryScheduler();
       final platform = _ConsentPlatform()
         ..throwOnRefresh = true
         ..mayRequestAds = true;
-      final coordinator = AdsConsentCoordinator(platform: platform);
+      final coordinator = AdsConsentCoordinator(
+        platform: platform,
+        recoveryScheduler: recovery,
+      );
       addTearDown(coordinator.dispose);
 
       expect(await coordinator.start(), isTrue);
       expect(platform.initializeCount, 1);
+      expect(recovery.isScheduled, isFalse,
+          reason: 'usable UMP authorization resolves this launch attempt');
+      expect(await coordinator.start(), isTrue);
+      expect(platform.refreshCount, 1,
+          reason: 'do not issue redundant consent requests in this session');
+
+      coordinator.didChangeAppLifecycleState(AppLifecycleState.inactive);
+      coordinator.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await _pumpEventQueue();
+      expect(platform.refreshCount, 2,
+          reason: 'a coalesced resume preserves a fresh UMP opportunity');
+      expect(coordinator.adsAuthorized, isTrue,
+          reason: 'a transient update failure does not interrupt usable ads');
+      coordinator.didChangeAppLifecycleState(AppLifecycleState.inactive);
+      coordinator.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await _pumpEventQueue();
+      expect(platform.refreshCount, 2,
+          reason: 'rapid resumes do not create redundant consent requests');
+
+      final nextLaunch = AdsConsentCoordinator(
+        platform: platform,
+        recoveryScheduler: recovery,
+      );
+      addTearDown(nextLaunch.dispose);
+      expect(await nextLaunch.start(), isTrue);
+      expect(platform.refreshCount, 3,
+          reason: 'the next app launch provides a fresh UMP update');
+      expect(recovery.isScheduled, isFalse);
     });
 
     test('recovers unresolved authorization after consent refresh recovers',
         () async {
+      final recovery = _FakeConsentRecoveryScheduler();
       final platform = _ConsentPlatform()
         ..throwOnRefresh = true
         ..mayRequestAds = false;
-      final coordinator = AdsConsentCoordinator(platform: platform);
+      final coordinator = AdsConsentCoordinator(
+        platform: platform,
+        recoveryScheduler: recovery,
+      );
       addTearDown(coordinator.dispose);
 
       expect(await coordinator.start(), isFalse);
       expect(coordinator.canRecoverAds, isTrue);
       expect(platform.initializeCount, 0);
+      expect(recovery.scheduledDelays, [const Duration(seconds: 30)]);
 
       platform
         ..throwOnRefresh = false
         ..mayRequestAds = true;
-      expect(await coordinator.start(), isTrue);
+      recovery.fire();
+      await _pumpEventQueue();
       expect(coordinator.canRecoverAds, isTrue);
       expect(coordinator.adsAuthorized, isTrue);
       expect(platform.initializeCount, 1);
+    });
+
+    test('uses the exact bounded retry schedule and then stops', () async {
+      final recovery = _FakeConsentRecoveryScheduler();
+      final platform = _ConsentPlatform()
+        ..throwOnRefresh = true
+        ..mayRequestAds = false;
+      final coordinator = AdsConsentCoordinator(
+        platform: platform,
+        recoveryScheduler: recovery,
+      );
+      addTearDown(coordinator.dispose);
+
+      expect(await coordinator.start(), isFalse);
+      for (final delay in const [
+        Duration(seconds: 30),
+        Duration(seconds: 120),
+        Duration(seconds: 300),
+      ]) {
+        expect(recovery.nextDelay, delay);
+        recovery.fire();
+        await _pumpEventQueue();
+      }
+
+      expect(platform.refreshCount, 4);
+      expect(recovery.scheduledDelays, const [
+        Duration(seconds: 30),
+        Duration(seconds: 120),
+        Duration(seconds: 300),
+      ]);
+      expect(recovery.isScheduled, isFalse);
+      expect(await coordinator.recover(), isFalse);
+      expect(platform.refreshCount, 4,
+          reason: 'placement recovery must not bypass the UMP retry budget');
+    });
+
+    test('resolved refusal does not schedule recovery', () async {
+      final recovery = _FakeConsentRecoveryScheduler();
+      final platform = _ConsentPlatform()..mayRequestAds = false;
+      final coordinator = AdsConsentCoordinator(
+        platform: platform,
+        recoveryScheduler: recovery,
+      );
+      addTearDown(coordinator.dispose);
+
+      expect(await coordinator.start(), isFalse);
+      expect(coordinator.canRecoverAds, isFalse);
+      expect(recovery.isScheduled, isFalse);
+      expect(platform.refreshCount, 1);
+    });
+
+    test('known partial choice follows current UMP authorization only',
+        () async {
+      final recovery = _FakeConsentRecoveryScheduler();
+      final platform = _ConsentPlatform()..status = ConsentStatus.obtained;
+      final coordinator = AdsConsentCoordinator(
+        platform: platform,
+        recoveryScheduler: recovery,
+      );
+      addTearDown(coordinator.dispose);
+
+      expect(await coordinator.start(), isTrue);
+      expect(coordinator.adsAuthorized, isTrue);
+      expect(recovery.isScheduled, isFalse);
+      expect(platform.initializeCount, 1);
+    });
+
+    test('resume recovery is coalesced and does not reset retry budget',
+        () async {
+      final recovery = _FakeConsentRecoveryScheduler();
+      final platform = _ConsentPlatform()
+        ..throwOnRefresh = true
+        ..mayRequestAds = false;
+      final coordinator = AdsConsentCoordinator(
+        platform: platform,
+        recoveryScheduler: recovery,
+      );
+      addTearDown(coordinator.dispose);
+      await coordinator.start();
+
+      coordinator.didChangeAppLifecycleState(AppLifecycleState.inactive);
+      expect(recovery.isScheduled, isFalse);
+      coordinator.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await _pumpEventQueue();
+      expect(platform.refreshCount, 2);
+      expect(recovery.nextDelay, const Duration(seconds: 120));
+
+      coordinator.didChangeAppLifecycleState(AppLifecycleState.inactive);
+      coordinator.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await _pumpEventQueue();
+      expect(platform.refreshCount, 2,
+          reason: 'rapid lifecycle transitions share one resume opportunity');
+      expect(recovery.nextDelay, const Duration(seconds: 120));
+    });
+
+    test(
+        'unreadable privacy-options status preserves entry point and gates ads',
+        () async {
+      final recovery = _FakeConsentRecoveryScheduler();
+      final platform = _ConsentPlatform()..privacyRequired = true;
+      final coordinator = AdsConsentCoordinator(
+        platform: platform,
+        recoveryScheduler: recovery,
+      );
+      addTearDown(coordinator.dispose);
+      expect(await coordinator.start(), isTrue);
+      expect(coordinator.privacyOptionsAvailable, isTrue);
+
+      platform.throwOnPrivacyOptionsRead = true;
+      await coordinator.showPrivacyOptions();
+
+      expect(coordinator.privacyOptionsAvailable, isTrue);
+      expect(coordinator.adsAuthorized, isFalse);
+      expect(recovery.nextDelay, const Duration(seconds: 30));
+    });
+
+    test('privacy-options form failure cannot restore prior authorization',
+        () async {
+      final recovery = _FakeConsentRecoveryScheduler();
+      final platform = _ConsentPlatform()..privacyRequired = true;
+      final coordinator = AdsConsentCoordinator(
+        platform: platform,
+        recoveryScheduler: recovery,
+      );
+      addTearDown(coordinator.dispose);
+      expect(await coordinator.start(), isTrue);
+
+      platform.throwOnOptions = true;
+      await coordinator.showPrivacyOptions();
+
+      expect(coordinator.adsAuthorized, isFalse);
+      expect(coordinator.canRecoverAds, isTrue);
+      expect(recovery.nextDelay, const Duration(seconds: 30));
+    });
+
+    test(
+        'privacy choice stays unresolved through cached authorization recovery failures',
+        () async {
+      final recovery = _FakeConsentRecoveryScheduler();
+      final platform = _ConsentPlatform()
+        ..privacyRequired = true
+        ..status = ConsentStatus.obtained;
+      final coordinator = AdsConsentCoordinator(
+        platform: platform,
+        recoveryScheduler: recovery,
+      );
+      addTearDown(coordinator.dispose);
+      expect(await coordinator.start(), isTrue);
+
+      platform
+        ..throwOnOptions = true
+        ..throwOnRefresh = true
+        ..mayRequestAds = true;
+      await coordinator.showPrivacyOptions();
+      expect(coordinator.adsAuthorized, isFalse);
+      expect(recovery.nextDelay, const Duration(seconds: 30));
+
+      recovery.fire();
+      await _pumpEventQueue();
+      expect(coordinator.adsAuthorized, isFalse);
+      expect(recovery.nextDelay, const Duration(seconds: 120));
+
+      recovery.fire();
+      await _pumpEventQueue();
+      expect(coordinator.adsAuthorized, isFalse);
+      expect(recovery.nextDelay, const Duration(seconds: 300));
+
+      platform.throwOnRefresh = false;
+      recovery.fire();
+      await _pumpEventQueue();
+      expect(coordinator.adsAuthorized, isTrue,
+          reason: 'a successful fresh UMP evaluation resolves the choice');
+      expect(platform.refreshCount, 4);
+      expect(platform.initializeCount, 1,
+          reason: 'successful authorization reuses the initialized SDK');
+      expect(recovery.isScheduled, isFalse);
+    });
+
+    test('stale native callback cannot clear unresolved user-choice state',
+        () async {
+      final recovery = _FakeConsentRecoveryScheduler();
+      final platform = _NativeConsentTestPlatform()
+        ..privacyRequired = true
+        ..status = ConsentStatus.obtained;
+      final coordinator = AdsConsentCoordinator(
+        platform: platform,
+        recoveryScheduler: recovery,
+      );
+      addTearDown(coordinator.dispose);
+      expect(await coordinator.start(), isTrue);
+
+      platform
+        ..throwOnOptions = true
+        ..throwOnRefresh = true;
+      await coordinator.showPrivacyOptions();
+      platform.signalNativeStateChanged(failed: false);
+      await _pumpEventQueue();
+
+      expect(coordinator.adsAuthorized, isFalse);
+      expect(recovery.isScheduled, isTrue);
+    });
+
+    test('unknown or unreadable post-form status keeps choice unresolved',
+        () async {
+      for (final unreadable in [false, true]) {
+        final recovery = _FakeConsentRecoveryScheduler();
+        final platform = _ConsentPlatform()..privacyRequired = true;
+        final coordinator = AdsConsentCoordinator(
+          platform: platform,
+          recoveryScheduler: recovery,
+        );
+        addTearDown(coordinator.dispose);
+        expect(await coordinator.start(), isTrue);
+
+        platform
+          ..status = unreadable ? ConsentStatus.obtained : ConsentStatus.unknown
+          ..throwOnConsentStatus = unreadable;
+        await coordinator.showPrivacyOptions();
+
+        expect(coordinator.adsAuthorized, isFalse);
+        expect(recovery.isScheduled, isTrue);
+      }
+    });
+
+    test('required form retries after a technical failure when still required',
+        () async {
+      final recovery = _FakeConsentRecoveryScheduler();
+      var formCount = 0;
+      var consentStatus = ConsentStatus.required;
+      final platform = GoogleConsentPlatform(
+        requestConsentInfoUpdate: (parameters, onSuccess, onFailure) =>
+            onSuccess(),
+        showRequiredConsentForm: (onComplete) {
+          formCount++;
+          if (formCount == 1) throw StateError('temporary form failure');
+          consentStatus = ConsentStatus.obtained;
+          onComplete(null);
+        },
+        readConsentStatus: () async => consentStatus,
+        readCanRequestAds: () async => true,
+        readPrivacyOptionsRequired: () async => false,
+        initializeAds: () async {},
+      );
+      final coordinator = AdsConsentCoordinator(
+        platform: platform,
+        recoveryScheduler: recovery,
+      );
+      addTearDown(coordinator.dispose);
+
+      expect(await coordinator.start(), isFalse);
+      expect(recovery.nextDelay, const Duration(seconds: 30));
+      recovery.fire();
+      await _pumpEventQueue();
+
+      expect(formCount, 2);
+      expect(coordinator.adsAuthorized, isTrue);
+    });
+
+    test('disposal cancels pending consent retry', () async {
+      final recovery = _FakeConsentRecoveryScheduler();
+      final platform = _ConsentPlatform()
+        ..throwOnRefresh = true
+        ..mayRequestAds = false;
+      final coordinator = AdsConsentCoordinator(
+        platform: platform,
+        recoveryScheduler: recovery,
+      );
+
+      expect(await coordinator.start(), isFalse);
+      expect(recovery.isScheduled, isTrue);
+      coordinator.dispose();
+      recovery.fire();
+      await _pumpEventQueue();
+
+      expect(recovery.isScheduled, isFalse);
+      expect(platform.refreshCount, 1);
     });
 
     test('does not recover after a resolved authorization restriction',
@@ -233,10 +550,14 @@ void main() {
 
     test('keeps unknown UMP status recoverable without authorizing ads',
         () async {
+      final recovery = _FakeConsentRecoveryScheduler();
       final platform = _ConsentPlatform()
         ..mayRequestAds = false
         ..status = ConsentStatus.unknown;
-      final coordinator = AdsConsentCoordinator(platform: platform);
+      final coordinator = AdsConsentCoordinator(
+        platform: platform,
+        recoveryScheduler: recovery,
+      );
       addTearDown(coordinator.dispose);
 
       expect(await coordinator.start(), isFalse);
@@ -247,7 +568,9 @@ void main() {
       platform
         ..status = ConsentStatus.obtained
         ..mayRequestAds = true;
-      expect(await coordinator.start(), isTrue);
+      recovery.fire();
+      await _pumpEventQueue();
+      expect(coordinator.adsAuthorized, isTrue);
       expect(platform.initializeCount, 1);
     });
 
@@ -293,7 +616,7 @@ void main() {
 
       platform.throwOnInitialize = false;
       expect(await coordinator.start(), isTrue);
-      expect(platform.refreshCount, 2);
+      expect(platform.refreshCount, 1);
       expect(platform.initializeCount, 2);
     });
 
@@ -679,6 +1002,7 @@ void main() {
       var formCount = 0;
       var initializationCount = 0;
       var allowed = true;
+      var consentStatus = ConsentStatus.required;
       var deferAuthorization = false;
       final authorizationGate = Completer<bool>();
       final consentUpdateRequested = Completer<void>();
@@ -696,6 +1020,7 @@ void main() {
           if (deferAuthorization) return authorizationGate.future;
           return allowed;
         },
+        readConsentStatus: () async => consentStatus,
         readPrivacyOptionsRequired: () async => false,
         initializeAds: () async => initializationCount++,
         consentUpdateTimeout: const Duration(milliseconds: 10),
@@ -726,6 +1051,7 @@ void main() {
       expect(formCount, 1);
 
       allowed = true;
+      consentStatus = ConsentStatus.obtained;
       deferAuthorization = true;
       finishForm!();
       await Future<void>.delayed(Duration.zero);
@@ -738,6 +1064,200 @@ void main() {
       expect(formCount, 1);
     });
   });
+
+  group('PRIVACY-02 R2 consent retry budget', () {
+    const budget = [
+      Duration(seconds: 30),
+      Duration(seconds: 120),
+      Duration(seconds: 300),
+    ];
+
+    Future<void> exhaust(_FakeConsentRecoveryScheduler recovery) async {
+      for (final delay in budget) {
+        expect(recovery.nextDelay, delay);
+        expect(recovery.isScheduled, isTrue);
+        recovery.fire();
+        await _pumpEventQueue();
+      }
+    }
+
+    test('successful update with a still-required form progresses and stops',
+        () async {
+      final recovery = _FakeConsentRecoveryScheduler();
+      final platform = _ConsentPlatform()
+        ..status = ConsentStatus.required
+        ..mayRequestAds = false;
+      final coordinator = AdsConsentCoordinator(
+        platform: platform,
+        recoveryScheduler: recovery,
+      );
+      addTearDown(coordinator.dispose);
+
+      expect(await coordinator.start(), isFalse);
+      await exhaust(recovery);
+      expect(recovery.scheduledDelays, budget);
+      expect(recovery.isScheduled, isFalse);
+      expect(platform.refreshCount, 4);
+      expect(coordinator.adsAuthorized, isFalse);
+    });
+
+    test(
+        'successful update with repeated required-form failures (UMP platform)',
+        () async {
+      final recovery = _FakeConsentRecoveryScheduler();
+      var formCount = 0;
+      final platform = GoogleConsentPlatform(
+        requestConsentInfoUpdate: (parameters, onSuccess, onFailure) =>
+            onSuccess(),
+        showRequiredConsentForm: (onComplete) {
+          formCount++;
+          throw StateError('form failure');
+        },
+        readConsentStatus: () async => ConsentStatus.required,
+        readCanRequestAds: () async => false,
+        readPrivacyOptionsRequired: () async => false,
+        initializeAds: () async {},
+      );
+      final coordinator = AdsConsentCoordinator(
+        platform: platform,
+        recoveryScheduler: recovery,
+      );
+      addTearDown(coordinator.dispose);
+
+      expect(await coordinator.start(), isFalse);
+      await _pumpEventQueue();
+      await exhaust(recovery);
+      // Native form-state callbacks may re-arm the same pending step; the
+      // step sequence itself must still be 30/120/300 and then stop.
+      final steps = <Duration>[];
+      for (final delay in recovery.scheduledDelays) {
+        if (steps.isEmpty || steps.last != delay) steps.add(delay);
+      }
+      expect(steps, budget);
+      expect(recovery.isScheduled, isFalse);
+      expect(formCount, 4);
+    });
+
+    test('successful update with repeated privacy-options read failures',
+        () async {
+      final recovery = _FakeConsentRecoveryScheduler();
+      final platform = _ConsentPlatform()
+        ..status = ConsentStatus.obtained
+        ..throwOnPrivacyOptionsRead = true;
+      final coordinator = AdsConsentCoordinator(
+        platform: platform,
+        recoveryScheduler: recovery,
+      );
+      addTearDown(coordinator.dispose);
+
+      expect(await coordinator.start(), isFalse);
+      await exhaust(recovery);
+      expect(recovery.scheduledDelays, budget);
+      expect(recovery.isScheduled, isFalse);
+      expect(platform.refreshCount, 4);
+    });
+
+    test('failed update with cached authorization but unresolved options read',
+        () async {
+      final recovery = _FakeConsentRecoveryScheduler();
+      final platform = _ConsentPlatform()
+        ..throwOnRefresh = true
+        ..mayRequestAds = true
+        ..throwOnPrivacyOptionsRead = true;
+      final coordinator = AdsConsentCoordinator(
+        platform: platform,
+        recoveryScheduler: recovery,
+      );
+      addTearDown(coordinator.dispose);
+
+      expect(await coordinator.start(), isFalse);
+      await exhaust(recovery);
+      expect(recovery.scheduledDelays, budget);
+      expect(recovery.isScheduled, isFalse);
+      expect(coordinator.adsAuthorized, isFalse);
+    });
+
+    test('successful updates leaving a privacy choice unresolved progress',
+        () async {
+      final recovery = _FakeConsentRecoveryScheduler();
+      final platform = _ConsentPlatform()
+        ..privacyRequired = true
+        ..status = ConsentStatus.obtained;
+      final coordinator = AdsConsentCoordinator(
+        platform: platform,
+        recoveryScheduler: recovery,
+      );
+      addTearDown(coordinator.dispose);
+      expect(await coordinator.start(), isTrue);
+
+      platform.throwOnOptions = true;
+      await coordinator.showPrivacyOptions();
+      // Updates now succeed, but UMP status stays unknown: choice unresolved.
+      platform.status = ConsentStatus.unknown;
+      await exhaust(recovery);
+      expect(recovery.scheduledDelays, budget);
+      expect(recovery.isScheduled, isFalse);
+      expect(coordinator.adsAuthorized, isFalse,
+          reason: 'R1 guard: cached authorization is not restored');
+    });
+
+    test('exhaustion stops timers; a resume opportunity can still recover',
+        () async {
+      final recovery = _FakeConsentRecoveryScheduler();
+      final platform = _ConsentPlatform()
+        ..status = ConsentStatus.required
+        ..mayRequestAds = false;
+      final coordinator = AdsConsentCoordinator(
+        platform: platform,
+        recoveryScheduler: recovery,
+      );
+      addTearDown(coordinator.dispose);
+      await coordinator.start();
+      await exhaust(recovery);
+      expect(recovery.isScheduled, isFalse);
+      expect(await coordinator.recover(), isFalse);
+      expect(platform.refreshCount, 4);
+
+      platform
+        ..status = ConsentStatus.obtained
+        ..mayRequestAds = true;
+      coordinator.didChangeAppLifecycleState(AppLifecycleState.inactive);
+      coordinator.didChangeAppLifecycleState(AppLifecycleState.resumed);
+      await _pumpEventQueue();
+      expect(platform.refreshCount, 5);
+      expect(coordinator.adsAuthorized, isTrue);
+      expect(recovery.isScheduled, isFalse);
+    });
+
+    test('resolved recovery resets the budget for a later failure', () async {
+      final recovery = _FakeConsentRecoveryScheduler();
+      final platform = _ConsentPlatform()
+        ..privacyRequired = true
+        ..status = ConsentStatus.required
+        ..mayRequestAds = false;
+      final coordinator = AdsConsentCoordinator(
+        platform: platform,
+        recoveryScheduler: recovery,
+      );
+      addTearDown(coordinator.dispose);
+      await coordinator.start();
+      recovery.fire();
+      await _pumpEventQueue();
+      expect(recovery.nextDelay, const Duration(seconds: 120));
+
+      platform
+        ..status = ConsentStatus.obtained
+        ..mayRequestAds = true;
+      recovery.fire();
+      await _pumpEventQueue();
+      expect(coordinator.adsAuthorized, isTrue);
+      expect(recovery.isScheduled, isFalse);
+
+      platform.throwOnOptions = true;
+      await coordinator.showPrivacyOptions();
+      expect(recovery.nextDelay, const Duration(seconds: 30));
+    });
+  });
 }
 
 class _ConsentPlatform
@@ -747,6 +1267,9 @@ class _ConsentPlatform
   bool privacyRequired = false;
   bool throwOnRefresh = false;
   bool throwOnInitialize = false;
+  bool throwOnOptions = false;
+  bool throwOnPrivacyOptionsRead = false;
+  bool throwOnConsentStatus = false;
   int refreshCount = 0;
   int initializeCount = 0;
   int optionsCount = 0;
@@ -758,7 +1281,10 @@ class _ConsentPlatform
   Future<bool> canRequestAds() async => mayRequestAds;
 
   @override
-  Future<ConsentStatus> consentStatus() async => status;
+  Future<ConsentStatus> consentStatus() async {
+    if (throwOnConsentStatus) throw StateError('status unavailable');
+    return status;
+  }
 
   @override
   Future<void> initializeAds() async {
@@ -768,7 +1294,10 @@ class _ConsentPlatform
   }
 
   @override
-  Future<bool> privacyOptionsRequired() async => privacyRequired;
+  Future<bool> privacyOptionsRequired() async {
+    if (throwOnPrivacyOptionsRead) throw StateError('status unavailable');
+    return privacyRequired;
+  }
 
   @override
   Future<void> refreshConsentAndShowRequiredForm() async {
@@ -780,6 +1309,69 @@ class _ConsentPlatform
   @override
   Future<void> showPrivacyOptions() async {
     optionsCount++;
+    if (throwOnOptions) throw StateError('form failed');
     await optionsGate?.future;
+  }
+}
+
+class _NativeConsentTestPlatform extends _ConsentPlatform
+    implements NativeConsentOperationAwarePlatform {
+  final bool _nativeConsentFormActive = false;
+  bool _lastNativeConsentFormFailed = false;
+  void Function()? _onNativeConsentStateChanged;
+
+  @override
+  bool get nativeConsentFormActive => _nativeConsentFormActive;
+
+  @override
+  bool get lastNativeConsentFormFailed => _lastNativeConsentFormFailed;
+
+  @override
+  void setNativeConsentStateChangedCallback(void Function()? callback) {
+    _onNativeConsentStateChanged = callback;
+  }
+
+  void signalNativeStateChanged({required bool failed}) {
+    _lastNativeConsentFormFailed = failed;
+    _onNativeConsentStateChanged?.call();
+  }
+
+  @override
+  void dispose() {
+    _onNativeConsentStateChanged = null;
+  }
+}
+
+Future<void> _pumpEventQueue() async {
+  for (var i = 0; i < 8; i++) {
+    await Future<void>.delayed(Duration.zero);
+  }
+}
+
+class _FakeConsentRecoveryScheduler implements ConsentRecoveryScheduler {
+  void Function()? _callback;
+  final List<Duration> scheduledDelays = [];
+
+  Duration? get nextDelay =>
+      scheduledDelays.isEmpty ? null : scheduledDelays.last;
+
+  @override
+  bool get isScheduled => _callback != null;
+
+  @override
+  void schedule(Duration delay, void Function() callback) {
+    scheduledDelays.add(delay);
+    _callback = callback;
+  }
+
+  @override
+  void cancel() {
+    _callback = null;
+  }
+
+  void fire() {
+    final callback = _callback;
+    _callback = null;
+    callback?.call();
   }
 }

@@ -101,7 +101,7 @@ class InterstitialAdManager with WidgetsBindingObserver {
   int _loadGeneration = 0;
   late final ForegroundAdRecovery _recovery;
   bool get _adsAuthorized => _coordinator?.adsAuthorized ?? true;
-  bool get _canRecoverAds => _coordinator?.canRecoverAds ?? true;
+  bool get _canRecoverAds => _coordinator?.canRecoverAdLoads ?? true;
 
   void _authorizationChanged() {
     _loadGeneration++;

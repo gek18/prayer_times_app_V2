@@ -33,7 +33,8 @@ void main() {
 
       expect(await container.read(mobileAdsReadinessProvider.future), isFalse);
       consentPlatform.mayRequestAds = true;
-      expect(await coordinator.start(), isTrue);
+      await coordinator.showPrivacyOptions();
+      expect(coordinator.adsAuthorized, isTrue);
       expect(await container.read(mobileAdsReadinessProvider.future), isTrue);
 
       consentPlatform.mayRequestAds = false;
@@ -222,7 +223,7 @@ void main() {
       consentPlatform.mayRequestAds = false;
       await coordinator.showPrivacyOptions();
       consentPlatform.mayRequestAds = true;
-      await coordinator.start();
+      await coordinator.showPrivacyOptions();
       expect(loader.loadCount, 1);
 
       loader.deferLoad = false;
@@ -419,8 +420,7 @@ void main() {
       expect(loader.loadCount, 1);
     });
 
-    testWidgets('recovers unresolved consent after network restoration',
-        (tester) async {
+    testWidgets('recovers unresolved consent on app resume', (tester) async {
       final consentPlatform = _TestConsentPlatform()
         ..throwOnRefresh = true
         ..mayRequestAds = false;
@@ -447,7 +447,8 @@ void main() {
       consentPlatform
         ..throwOnRefresh = false
         ..mayRequestAds = true;
-      await tester.pump(const Duration(seconds: 60));
+      coordinator.didChangeAppLifecycleState(AppLifecycleState.inactive);
+      coordinator.didChangeAppLifecycleState(AppLifecycleState.resumed);
       await tester.pump();
       expect(coordinator.adsAuthorized, isTrue);
       expect(loader.loadCount, 1);
