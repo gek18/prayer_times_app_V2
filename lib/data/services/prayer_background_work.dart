@@ -16,6 +16,9 @@ import 'notification_service.dart';
 
 const prayerRefreshWorkName = 'prayer_notification_window_refresh_v1';
 const prayerRefreshTaskName = 'refresh_prayer_notification_window';
+// Enqueued natively by NotificationRecoveryReceiver.
+const prayerRefreshRecoveryTaskName =
+    'refresh_prayer_notification_window_recovery';
 const prayerRefreshDebugWorkName = 'prayer_notification_debug_once_v1';
 const prayerRefreshDebugTaskName = 'refresh_prayer_notification_window_debug';
 const prayerRefreshDiagnosticKey = 'prayer_refresh_last_result_v1';
@@ -109,6 +112,7 @@ void prayerBackgroundDispatcher() {
     final workerClock = Stopwatch()..start();
     final trigger = switch (taskName) {
       prayerRefreshTaskName => 'workmanager',
+      prayerRefreshRecoveryTaskName => 'recovery',
       prayerRefreshDebugTaskName => 'workmanager_debug_once',
       _ => null,
     };

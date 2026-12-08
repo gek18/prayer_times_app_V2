@@ -38,6 +38,9 @@ class PrayerNotificationReconciler {
   final DateTime Function() _now;
   Future<void> _tail = Future<void>.value();
 
+  /// Makes the next reconcile replace every request, not only missing ones.
+  void resubmitOnNextReconcile() => _recoveryPending = true;
+
   Future<void> reconcile(List<PrayerNotification> desired) {
     final snapshot = List<PrayerNotification>.unmodifiable(desired);
     return reconcileWith(() async => snapshot);

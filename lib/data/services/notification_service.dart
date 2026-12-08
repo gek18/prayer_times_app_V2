@@ -81,6 +81,7 @@ class NotificationService
   final void Function(String phase, int elapsedMs)? _onDiagnosticTiming;
   // Host tests cannot override dart:io Platform; production uses its value.
   final bool _isAndroid;
+  bool? _exactAtLastSchedule;
 
   NotificationService({
     PrayerSyncLock? syncLock,
@@ -511,6 +512,14 @@ class NotificationService
   ) async {
     final reconcileClock = Stopwatch()..start();
     await _ensureInitialized();
+    // A pending request keeps the alarm mode it was submitted with.
+    if (_isAndroid) {
+      final exact = await canScheduleExactAlarms();
+      if (_exactAtLastSchedule != null && exact != _exactAtLastSchedule) {
+        _reconciler.resubmitOnNextReconcile();
+      }
+      _exactAtLastSchedule = exact;
+    }
     final migration = await _prepareAudioMigration(prefs);
     await _reconciler.reconcileWith(() async {
       final pluginInitClock = Stopwatch()..start();
