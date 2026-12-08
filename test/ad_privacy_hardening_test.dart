@@ -37,8 +37,24 @@ void main() {
     expect(activity, contains('privacy_configuration_failed'));
   });
 
-  test('iOS app remains free of ATT prompt declarations', () {
+  test('iOS declares ATT and leaves the prompt to the UMP IDFA message', () {
     final infoPlist = File('ios/Runner/Info.plist').readAsStringSync();
-    expect(infoPlist, isNot(contains('NSUserTrackingUsageDescription')));
+    expect(
+      infoPlist,
+      matches(r'<key>NSUserTrackingUsageDescription</key>\s*<string>[^<]+<'),
+    );
+    final project =
+        File('ios/Runner.xcodeproj/project.pbxproj').readAsStringSync();
+    expect(project,
+        contains('AppTrackingTransparency.framework in Frameworks */,'));
+    // An app-side request would stop UMP from showing its IDFA message.
+    final sources = Directory('lib')
+        .listSync(recursive: true)
+        .whereType<File>()
+        .map((file) => file.readAsStringSync())
+        .followedBy([File('ios/Runner/AppDelegate.swift').readAsStringSync()]);
+    expect(sources.join(), isNot(contains('requestTrackingAuthorization')));
+    expect(File('pubspec.yaml').readAsStringSync(),
+        isNot(contains('app_tracking_transparency')));
   });
 }

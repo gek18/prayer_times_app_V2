@@ -62,6 +62,10 @@
     <key>UIApplicationSupportsIndirectInputEvents</key>
     <true/>
 
+    <!-- إذن التتبّع للإعلانات -->
+    <key>NSUserTrackingUsageDescription</key>
+    <string>يُستخدم معرّف الإعلانات لقياس أداء الإعلانات والحد من الاحتيال وتكرار ظهورها. لا نعرض إعلانات مخصّصة حسب اهتماماتك.</string>
+
     <!-- AdMob -->
     <key>GADApplicationIdentifier</key>
     <string>ca-app-pub-7377275238992640~8823152319</string>

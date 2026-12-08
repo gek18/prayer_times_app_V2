@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A7700001000000000000A001 /* AppTrackingTransparency.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = A7700002000000000000A001 /* AppTrackingTransparency.framework */; };
 	/* AUDIO-05 approved notification CAF resources */
 		A00000000000000000000007 /* madinah_ima4.caf in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000007 /* madinah_ima4.caf */; };
 		A00000000000000000000008 /* basrawi_ima4.caf in Resources */ = {isa = PBXBuildFile; fileRef = B00000000000000000000008 /* basrawi_ima4.caf */; };
@@ -48,6 +49,7 @@
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
+		A7700002000000000000A001 /* AppTrackingTransparency.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = AppTrackingTransparency.framework; path = System/Library/Frameworks/AppTrackingTransparency.framework; sourceTree = SDKROOT; };
 		1498D2321E8E86230040F4C2 /* GeneratedPluginRegistrant.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = GeneratedPluginRegistrant.h; sourceTree = "<group>"; };
 		1498D2331E8E89220040F4C2 /* GeneratedPluginRegistrant.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = GeneratedPluginRegistrant.m; sourceTree = "<group>"; };
 		331C807B294A618700263BE5 /* RunnerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerTests.swift; sourceTree = "<group>"; };
@@ -76,6 +78,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A7700001000000000000A001 /* AppTrackingTransparency.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -108,6 +111,7 @@
 				97C146F01CF9000F007C117D /* Runner */,
 				97C146EF1CF9000F007C117D /* Products */,
 				331C8082294A63A400263BE5 /* RunnerTests */,
+				A7700002000000000000A001 /* AppTrackingTransparency.framework */,
 			);
 			sourceTree = "<group>";
 		};
