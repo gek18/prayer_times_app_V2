@@ -217,6 +217,120 @@ workflows:
           set -o pipefail
           mkdir -p build/codemagic-logs
           flutter build ios --debug --no-codesign -v 2>&1 | tee build/codemagic-logs/flutter-build-ios.log
+      - name: Collect iOS privacy and tracking evidence (diagnostic only)
+        ignore_failure: true
+        script: |
+          #!/usr/bin/env bash
+          # Diagnostic evidence only. A missing file, a failed command or an absent
+          # symbol is never proof that the app does not track.
+          set -uo pipefail
+          app=build/ios/iphoneos/Runner.app
+          out=build/codemagic-logs/privacy-evidence
+          mkdir -p "$out"
+          status="$out/collection-status.txt"
+          echo 'Diagnostic only. Missing or failed evidence is not proof of no tracking.' > "$status"
+          failures=0
+          record() { echo "$1: $2" | tee -a "$status"; }
+          fail() { record "$1" "FAILED ($2)"; failures=$((failures + 1)); }
+          run() {
+            local label=$1 rc
+            shift
+            if "$@"; then record "$label" ok; else rc=$?; fail "$label" "exit $rc"; fi
+          }
+          manifests() {
+            find "$1" -name PrivacyInfo.xcprivacy > "$2.unsorted" && sort "$2.unsorted" > "$2" && rm "$2.unsorted"
+          }
+          decode_all() {
+            local f name rc=0
+            while IFS= read -r f; do
+              name=$(printf '%s' "$f" | tr '/' '_')
+              plutil -convert xml1 -o "$out/$name.xml" "$f" || { echo "decode failed: $f" >&2; rc=1; }
+              plutil -p "$f" > "$out/$name.txt" || { echo "dump failed: $f" >&2; rc=1; }
+            done < "$1"
+            return $rc
+          }
+          # grep exit 0 = match, 1 = no match (a successful negative), >1 = error.
+          symbol_search() {
+            local bin=$1 res syms rc
+            res="$out/tracking-api-symbols-$(basename "$bin").txt"
+            if ! syms=$(nm -u "$bin" 2> "$res.err"); then fail "nm -u $bin" "see $(basename "$res").err"; return; fi
+            printf '%s\n' "$syms" | grep -E 'ATTrackingManager|ASIdentifierManager' > "$res"
+            rc=$?
+            case $rc in
+              0) record "tracking symbols in $bin" 'FOUND (see file)' ;;
+              1) record "tracking symbols in $bin" 'none in undefined-symbol table (runtime lookup not ruled out)' ;;
+              *) fail "grep symbols $bin" "exit $rc" ;;
+            esac
+          }
+          string_search() {
+            local bin=$1 res rc
+            res="$out/tracking-strings-$(basename "$bin").txt"
+            if ! strings -a "$bin" > "$res.all"; then fail "strings $bin" 'strings failed'; return; fi
+            grep -E 'AppTrackingTransparency|ATTrackingManager|ASIdentifierManager|advertisingIdentifier' "$res.all" | sort -u > "$res"
+            rc=${PIPESTATUS[0]}
+            rm -f "$res.all"
+            case $rc in
+              0) record "tracking strings in $bin" 'FOUND (see file)' ;;
+              1) record "tracking strings in $bin" 'none' ;;
+              *) fail "strings $bin" "exit $rc" ;;
+            esac
+          }
+          if [ ! -d "$app" ]; then
+            fail 'Runner.app present' "$app missing"
+            echo 'RESULT: INCOMPLETE (no app bundle)' | tee -a "$status"
+            exit 1
+          fi
+          run 'find app privacy manifests' manifests "$app" "$out/app-privacy-manifests.txt"
+          run 'find Pods privacy manifests' manifests ios/Pods "$out/pods-privacy-manifests.txt"
+          for list in app pods; do
+            f="$out/$list-privacy-manifests.txt"
+            if [ -s "$f" ]; then
+              record "$list privacy manifests found" "$(wc -l < "$f" | tr -d ' ')"
+              run "decode $list privacy manifests" decode_all "$f"
+            else
+              fail "$list privacy manifests found" 'none'
+            fi
+          done
+          run 'copy Podfile.lock' cp ios/Podfile.lock "$out/Podfile.lock"
+          if grep -E '^  - (Google-Mobile-Ads-SDK|GoogleUserMessagingPlatform|google_mobile_ads) ' ios/Podfile.lock > "$out/ad-sdk-versions.txt"; then
+            record 'ad SDK versions' ok
+          else
+            fail 'ad SDK versions' 'not found in Podfile.lock'
+          fi
+          run 'final Info.plist' plutil -convert xml1 -o "$out/Runner-Info.plist.xml" "$app/Info.plist"
+          bins=("$app/Runner")
+          [ -f "$app/Runner.debug.dylib" ] && bins+=("$app/Runner.debug.dylib")
+          for fw in "$app"/Frameworks/*.framework; do
+            [ -f "$fw/$(basename "$fw" .framework)" ] && bins+=("$fw/$(basename "$fw" .framework)")
+          done
+          : > "$out/otool-L.txt"
+          before=$failures
+          for bin in "${bins[@]}"; do
+            echo "== $bin" >> "$out/otool-L.txt"
+            run "otool -L $bin" sh -c 'otool -L "$1" >> "$2"' _ "$bin" "$out/otool-L.txt"
+          done
+          grep -q AppTrackingTransparency "$out/otool-L.txt"
+          rc=$?
+          if [ "$rc" -eq 0 ]; then
+            record 'AppTrackingTransparency linked' yes
+          elif [ "$rc" -eq 1 ] && [ "$failures" -eq "$before" ]; then
+            record 'AppTrackingTransparency linked' 'no (load commands only)'
+          elif [ "$rc" -eq 1 ]; then
+            record 'AppTrackingTransparency linked' 'indeterminate (otool failed)'
+          else
+            fail 'ATT linkage check' "grep exit $rc"
+          fi
+          for bin in "${bins[@]}"; do
+            symbol_search "$bin"
+            string_search "$bin"
+          done
+          run 'frameworks listing' sh -c 'ls -laR "$1" > "$2"' _ "$app/Frameworks" "$out/frameworks-listing.txt"
+          if [ "$failures" -eq 0 ]; then
+            echo 'RESULT: COMPLETE' | tee -a "$status"
+          else
+            echo "RESULT: INCOMPLETE ($failures failed check(s))" | tee -a "$status"
+            exit 1
+          fi
       - name: Inspect Runner.app plugins and bundled resources
         script: |
           set -euo pipefail
@@ -246,7 +360,7 @@ workflows:
             echo 'Unexpected MP3 resource found in iOS resources or Runner.app.' >&2
             exit 1
           fi
-          for name in abdulbasit.caf mekkah.caf mishary.caf naseer.caf notification.caf yasir.caf; do
+          for name in madinah_ima4.caf basrawi_ima4.caf khawaj_ima4.caf aziz_rais_ima4.caf abdullah_rais_ima4.caf notification_pixabay_410276_ima4.caf; do
             source="ios/Runner/Resources/$name"
             bundled=$(find "$app" -type f -name "$name" -print -quit)
             test -f "$source"
@@ -276,6 +390,7 @@ workflows:
       - build/ios/iphoneos/**/*.app
       - build/codemagic-logs/*.log
       - build/codemagic-logs/*.txt
+      - build/codemagic-logs/privacy-evidence/*
       - /tmp/xcodebuild_logs/*.log
       - ios/Podfile.lock
 
