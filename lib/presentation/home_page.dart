@@ -44,6 +44,7 @@ class _HomePageState extends ConsumerState<HomePage> {
           },
           notificationsEnabled: service.areNotificationsEnabled,
           requestPermissions: service.requestPermissions,
+          requestNeeded: service.notificationRequestNeeded,
           onGranted: () async {
             if (!mounted) return;
             await ref

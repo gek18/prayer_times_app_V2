@@ -198,6 +198,62 @@ void main() {
     expect(requests, 1);
   });
 
+  group('iOS authorization status drives the launch request', () {
+    Future<(bool, int, int)> launch({
+      required bool? needed,
+      Map<String, Object> stored = const {},
+      bool enabledAfterRequest = true,
+    }) async {
+      SharedPreferences.setMockInitialValues(stored);
+      var enabled = false;
+      var requests = 0;
+      var granted = 0;
+      final result =
+          await NotificationPermissionCoordinator().requestAtFirstLaunch(
+        notificationsEnabled: () async => enabled,
+        requestNeeded: () async => needed,
+        requestPermissions: () async {
+          requests++;
+          enabled = enabledAfterRequest;
+          return enabledAfterRequest;
+        },
+        onGranted: () async => granted++,
+      );
+      return (result, requests, granted);
+    }
+
+    test('not determined asks even when an update left history behind',
+        () async {
+      final (result, requests, granted) = await launch(
+        needed: true,
+        stored: {
+          NotificationPermissionCoordinator.permissionAttemptedKey: true,
+          'applied_location_snapshot_v1': '{}',
+        },
+      );
+      expect(result, isTrue);
+      expect(requests, 1);
+      expect(granted, 1);
+    });
+
+    test('a previous denial is respected without a second request', () async {
+      final (result, requests, granted) = await launch(needed: false);
+      expect(result, isFalse);
+      expect(requests, 0);
+      expect(granted, 0);
+    });
+
+    test('unknown status keeps the stored-history behavior', () async {
+      final (_, requests, _) = await launch(
+        needed: null,
+        stored: {
+          NotificationPermissionCoordinator.permissionAttemptedKey: true
+        },
+      );
+      expect(requests, 0);
+    });
+  });
+
   test('permission dialogs are serialized until their real completion',
       () async {
     final dialogs = NativeDialogCoordinator();

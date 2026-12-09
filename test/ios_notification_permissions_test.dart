@@ -1,6 +1,7 @@
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:permission_handler/permission_handler.dart';
 import 'package:prayer_times_app/data/audio/audio_catalog.dart';
 import 'package:prayer_times_app/data/services/notification_service.dart';
 
@@ -244,5 +245,18 @@ void main() {
       expect(iosNotificationSoundFileName('silent'), isNull);
       expect(iosNotificationSoundFileName('unknown'), isNull);
     });
+  });
+
+  test('maps permission_handler iOS status to whether a prompt can appear', () {
+    expect(iosNotificationRequestNeeded(PermissionStatus.denied), isTrue);
+    for (final answered in [
+      PermissionStatus.permanentlyDenied,
+      PermissionStatus.restricted,
+      PermissionStatus.granted,
+      PermissionStatus.limited,
+      PermissionStatus.provisional,
+    ]) {
+      expect(iosNotificationRequestNeeded(answered), isFalse);
+    }
   });
 }

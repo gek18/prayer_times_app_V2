@@ -42,6 +42,7 @@ class NotificationPermissionCoordinator {
     required Future<bool> Function() notificationsEnabled,
     required Future<bool> Function() requestPermissions,
     required Future<void> Function() onGranted,
+    Future<bool?> Function()? requestNeeded,
   }) {
     final active = _launchOperation;
     if (active != null) return active;
@@ -53,6 +54,7 @@ class NotificationPermissionCoordinator {
       notificationsEnabled: notificationsEnabled,
       requestPermissions: requestPermissions,
       onGranted: onGranted,
+      requestNeeded: requestNeeded,
     );
     _launchOperation = operation;
     unawaited(operation.whenComplete(() {
@@ -66,6 +68,7 @@ class NotificationPermissionCoordinator {
     required Future<bool> Function() notificationsEnabled,
     required Future<bool> Function() requestPermissions,
     required Future<void> Function() onGranted,
+    Future<bool?> Function()? requestNeeded,
   }) async {
     var requestedNativePermission = false;
     final granted = await _dialogCoordinator.run(() async {
@@ -83,11 +86,30 @@ class NotificationPermissionCoordinator {
         developer.log('Notification permission history unavailable: $error');
       }
 
-      if (requestAlreadyHandled) return false;
-
-      if (hasExistingInstallEvidence) {
+      // The system's own status beats the stored history: an updated install
+      // can hold history although iOS was never asked.
+      bool? needed;
+      try {
+        needed = await requestNeeded?.call();
+      } catch (error) {
+        developer.log('Notification request status unavailable: $error');
+      }
+      if (needed == false) {
         await _markHandled(preferences);
-        return false;
+        try {
+          return await notificationsEnabled();
+        } catch (_) {
+          return false;
+        }
+      }
+
+      if (needed == null) {
+        if (requestAlreadyHandled) return false;
+
+        if (hasExistingInstallEvidence) {
+          await _markHandled(preferences);
+          return false;
+        }
       }
 
       try {

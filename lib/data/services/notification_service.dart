@@ -32,6 +32,20 @@ const bool prayerDebugNotificationTestEnabled =
 bool iosNotificationPermissionIsEnabled(NotificationsEnabledOptions? status) =>
     status?.isEnabled == true || status?.isProvisionalEnabled == true;
 
+/// permission_handler_apple reports iOS "not determined" as denied and a real
+/// denial as permanently denied. Returns true only when iOS has never been
+/// asked, which is the only state where the system prompt can appear.
+@visibleForTesting
+bool? iosNotificationRequestNeeded(PermissionStatus status) => switch (status) {
+      PermissionStatus.denied => true,
+      PermissionStatus.permanentlyDenied ||
+      PermissionStatus.restricted ||
+      PermissionStatus.granted ||
+      PermissionStatus.limited ||
+      PermissionStatus.provisional =>
+        false,
+    };
+
 @visibleForTesting
 Future<bool> dispatchNotificationPermissionRequest({
   required bool isAndroid,
@@ -327,6 +341,18 @@ class NotificationService
     } catch (e) {
       developer.log('⚠️ areNotificationsEnabled error: $e');
       return Platform.isIOS ? false : true;
+    }
+  }
+
+  /// True when iOS has never been asked for notification permission, false
+  /// when it has been answered, null off iOS or when the status is unreadable.
+  Future<bool?> notificationRequestNeeded() async {
+    if (!Platform.isIOS) return null;
+    try {
+      return iosNotificationRequestNeeded(await Permission.notification.status);
+    } catch (e) {
+      developer.log('⚠️ notification authorization status error: $e');
+      return null;
     }
   }
 

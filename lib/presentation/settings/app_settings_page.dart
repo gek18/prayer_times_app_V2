@@ -67,6 +67,7 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
   bool _notificationsEnabled = true;
   bool _exactAlarmsAllowed = true;
   bool _notificationPermissionAttempted = false;
+  bool _notificationRequestNeeded = false;
   bool _notificationActionPending = false;
   bool _permissionDialogVisible = false;
   bool _isSaving = false;
@@ -130,12 +131,20 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
     try {
       final notif = await notificationService.areNotificationsEnabled();
       final exact = await notificationService.canScheduleExactAlarms();
+      final requestNeeded =
+          await notificationService.notificationRequestNeeded() == true;
+      final grantedNow = notif && !_notificationsEnabled;
 
       if (mounted) {
         setState(() {
           _notificationsEnabled = notif;
           _exactAlarmsAllowed = exact;
+          _notificationRequestNeeded = requestNeeded;
         });
+      }
+      // Permission turned on in system Settings: schedule right away.
+      if (grantedNow && !showPrompt && mounted) {
+        await widget.viewModel?.refreshAfterPermissionChange();
       }
 
       if (showPrompt && mounted && !exact && !_permissionDialogVisible) {
@@ -195,7 +204,7 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
       await _loadNotificationPermissionHistory();
       if (!mounted) return;
       final service = ref.read(notificationServiceProvider);
-      if (_notificationPermissionAttempted) {
+      if (_notificationPermissionAttempted && !_notificationRequestNeeded) {
         await ref
             .read(nativeDialogCoordinatorProvider)
             .run(service.openNotificationSettings);
@@ -665,7 +674,8 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
           if (!_notificationsEnabled)
             SettingsRow(
               key: const ValueKey('settings-notification-access'),
-              title: _notificationPermissionAttempted
+              title: _notificationPermissionAttempted &&
+                      !_notificationRequestNeeded
                   ? l.settingsNotificationSettingsAction
                   : l.settingsNotificationAccessAction,
               summary: l.settingsNotificationAccessSummary,

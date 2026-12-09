@@ -88,6 +88,7 @@ void main() {
       expect(podfile, contains("'PERMISSION_LOCATION=0'"));
       expect(podfile, contains("'PERMISSION_LOCATION_WHENINUSE=1'"));
       expect(podfile, contains("'PERMISSION_LOCATION_ALWAYS=0'"));
+      expect(podfile, contains("'PERMISSION_NOTIFICATIONS=1'"));
     });
 
     test(

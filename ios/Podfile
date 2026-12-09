@@ -42,11 +42,12 @@ target 'Runner' do
         if target.name == 'permission_handler_apple'
           definitions = config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] || ['$(inherited)']
           definitions = definitions.split(/\s+/) if definitions.is_a?(String)
-          definitions = definitions.reject { |value| value.match?(/\APERMISSION_LOCATION(?:_WHENINUSE|_ALWAYS)?=/) }
+          definitions = definitions.reject { |value| value.match?(/\APERMISSION_(?:LOCATION(?:_WHENINUSE|_ALWAYS)?|NOTIFICATIONS)=/) }
           definitions.concat([
             'PERMISSION_LOCATION=0',
             'PERMISSION_LOCATION_WHENINUSE=1',
             'PERMISSION_LOCATION_ALWAYS=0',
+            'PERMISSION_NOTIFICATIONS=1',
           ])
           config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] = definitions
         end
