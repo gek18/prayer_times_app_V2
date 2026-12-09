@@ -1,13 +1,16 @@
-# Adhkar collection (الأذكار): source record (retrieved 2026-12-09)
+# Adhkar collection (ذِكْرٌ وَدُعَاءٌ): source record (retrieved 2026-12-09)
 
-Selected and arranged for this app directly from the sources below. No book compilation's text is used.
+Collection text follows the project owner's selected authority (ADHKAR-01): the official Arabic edition of Hisn al-Muslim min Adhkar al-Kitab wa-l-Sunnah (author Dr. Said bin Ali bin Wahf al-Qahtani, composed Safar 1409H) published by the General Presidency for the Affairs of the Grand Mosque and the Prophet's Mosque (Risalat al-Haramayn).
 
-- Hadith text: fawazahmed0/hadith-api (Unlicense), https://cdn.jsdelivr.net/gh/fawazahmed0/hadith-api@1/editions/
-  - ara-bukhari.json SHA-256 e34a3402889ca378871da3c5984b7875c680920e93f1c8738ac7afe502179562
-  - ara-muslim.json SHA-256 194073b24090c5368e4d14a3f55c9e0ef144c7437bd7e5aa83aa4d2bc54a8ea0
-  - ara-abudawud.json SHA-256 216139c5f40a8147e700d62ffa3b5b2fe45d0e034f86941a193c598c10056189
-- Quran text: Tanzil Quran Text (Simple 1.1), https://tanzil.net, CC BY 3.0, copyright 2007-2026 Tanzil Project. Terms: verbatim, no changes, name the source and link tanzil.net. Download SHA-256 f3268cfe7a400add8a8024fe23368d66f58cc8baa51773fe94e323625c66344b. Quoted words are copied unaltered.
-- Abu Dawud gradings are those listed in the dataset; they were not independently verified. Any entry with a weak grading from a listed grader was left out.
+- Content page: https://risala.prh.gov.sa/ar/contents/51
+- PDF used: https://risala.prh.gov.sa/storage/contents/51/ar-hisnul_muslim-5.pdf (1,914,114 bytes, 115 pages, SHA-256 2cf50bfa08f476509668c5b801d9f1d5f3aa247291555e3a1bfcf25861ecf62e), retrieved 2026-12-09.
+- The page and the PDF front matter carry no licence or rights statement. The project owner authorised using the original religious texts without a permission request.
+- Wording, titles and diacritics are copied from the PDF text layer (glyph-level extraction, no rewriting). Each asset entry keeps its source chapter (`source`: chapter number in this edition) for verification; the app no longer shows it per entry. Hadith citations remain in that edition's footnotes.
+- Asset fields per entry: `text` (the recited words), optional `note` (accompanying instruction or chapter context, source wording; shown above the text), `instruction: true` (the entry is an instruction with no recited words), `repeat` (only a count that applies to the whole entry), `source` (chapter), `ref` (that entry's footnote references from the edition, kept internal and not shown). Counts that apply to part of a text split the entry (33/33/34 before sleep, 33 each after prayer); alternative or ambiguous counts carry no `repeat` and keep the source wording in `note`.
+- Footnote and chapter page numbers in `ref` are the edition's printed page numbers (PDF page minus 2).
+- Reviewed by comparing the rendered PDF pages with the entries; vowel marks absent from the PDF itself (for example in `اغْفرْ لِي`, `أَكبَرُ`, chapter 1) are reproduced as printed.
+- Quranic verses are inserted from Tanzil (below) between braces, not from the PDF's own typesetting.
+- Earlier hadith datasets (fawazahmed0/hadith-api) are no longer used for content.
 
 ## Tanzil copyright notice
 

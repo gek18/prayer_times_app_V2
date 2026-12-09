@@ -1584,7 +1584,7 @@ abstract class AppLocalizations {
   /// No description provided for @hisnSourceCredit.
   ///
   /// In en, this message translates to:
-  /// **'Sources: the Quran (Tanzil.net text, © 2007-2026 Tanzil Project, CC BY 3.0), Sahih al-Bukhari, Sahih Muslim and Sunan Abi Dawud'**
+  /// **'Sources: Hisn al-Muslim min Adhkar al-Kitab wa-l-Sunnah (General Presidency for the Affairs of the Grand Mosque and the Prophet\'s Mosque), and the Quran (Tanzil.net text, © 2007-2026 Tanzil Project, CC BY 3.0)'**
   String get hisnSourceCredit;
 
   /// No description provided for @hisnTitle.

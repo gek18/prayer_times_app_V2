@@ -858,7 +858,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get hisnSourceCredit =>
-      'Sources: the Quran (Tanzil.net text, © 2007-2026 Tanzil Project, CC BY 3.0), Sahih al-Bukhari, Sahih Muslim and Sunan Abi Dawud';
+      'Sources: Hisn al-Muslim min Adhkar al-Kitab wa-l-Sunnah (General Presidency for the Affairs of the Grand Mosque and the Prophet\'s Mosque), and the Quran (Tanzil.net text, © 2007-2026 Tanzil Project, CC BY 3.0)';
 
   @override
   String get hisnTitle => 'Adhkar';

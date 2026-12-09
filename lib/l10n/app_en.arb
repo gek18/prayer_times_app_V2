@@ -409,7 +409,7 @@
   "qiblaPointTowardArrow": "Turn toward the arrow to face the Qibla",
   "qiblaHoldSteady": "Hold the phone steady for a few seconds. Accuracy is excellent.",
   "qiblaCalibrate": "Move the phone in a figure eight to improve compass accuracy.",
-  "hisnSourceCredit": "Sources: the Quran (Tanzil.net text, © 2007-2026 Tanzil Project, CC BY 3.0), Sahih al-Bukhari, Sahih Muslim and Sunan Abi Dawud",
+  "hisnSourceCredit": "Sources: Hisn al-Muslim min Adhkar al-Kitab wa-l-Sunnah (General Presidency for the Affairs of the Grand Mosque and the Prophet's Mosque), and the Quran (Tanzil.net text, © 2007-2026 Tanzil Project, CC BY 3.0)",
   "hisnTitle": "Adhkar",
   "hisnLoading": "Loading supplications",
   "hisnLoadFailure": "Could not load the supplications. Check that the data is available and try again.",

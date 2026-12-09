@@ -842,7 +842,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get hisnSourceCredit =>
-      'المصادر: القرآن الكريم (نص Tanzil.net، © 2007-2026 Tanzil Project، رخصة CC BY 3.0)، وصحيح البخاري، وصحيح مسلم، وسنن أبي داود';
+      'المصادر: حصن المسلم من أذكار الكتاب والسنة (الرئاسة العامة لشؤون المسجد الحرام والمسجد النبوي)، والقرآن الكريم (نص Tanzil.net، © 2007-2026 Tanzil Project، رخصة CC BY 3.0)';
 
   @override
   String get hisnTitle => 'الأذكار';

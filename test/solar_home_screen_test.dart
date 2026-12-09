@@ -482,6 +482,15 @@ void main() {
     }
 
     expect(opened, ['location', 'settings', 'settings', 'qibla', 'hisn']);
+    // Exact owner-approved label, compared by code point.
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('action-hisn')),
+        matching: find.text(
+            'ذِكْرٌ وَدُعَاءٌ'),
+      ),
+      findsOneWidget,
+    );
     semantics.dispose();
     viewModel.dispose();
     await tester.pump(const Duration(milliseconds: 1));

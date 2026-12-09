@@ -182,16 +182,21 @@ class _HisnPageState extends State<HisnPage> {
                                     'hisn-dhikr-$index-$itemIndex'),
                                 text: (azkar[itemIndex]
                                     as Map<String, dynamic>)['text'] as String,
-                                repeatLabel: [
-                                  if ((azkar[itemIndex]
-                                          as Map<String, dynamic>)['repeat']
-                                      case final int repeat)
+                                // An accompanying instruction (when or how to
+                                // recite) is kept apart from the recited text.
+                                note: (azkar[itemIndex]
+                                    as Map<String, dynamic>)['note'] as String?,
+                                instruction: (azkar[itemIndex]
+                                        as Map<String, dynamic>)['instruction'] ==
+                                    true,
+                                // Source references stay in the asset for verification
+                                // and are not shown with each remembrance.
+                                repeatLabel: switch ((azkar[itemIndex]
+                                    as Map<String, dynamic>)['repeat']) {
+                                  final int repeat =>
                                     l10n.hisnRepeatCount(repeat),
-                                  if ((azkar[itemIndex]
-                                          as Map<String, dynamic>)['source']
-                                      case final String source)
-                                    source,
-                                ].join(' · '),
+                                  _ => '',
+                                },
                               ),
                           ],
                         ),
@@ -211,34 +216,54 @@ class _DhikrTile extends StatelessWidget {
   const _DhikrTile({
     required this.text,
     required this.repeatLabel,
+    this.note,
+    this.instruction = false,
     super.key,
   });
 
   final String text;
   final String repeatLabel;
+  final String? note;
+  final bool instruction;
 
   @override
   Widget build(BuildContext context) {
     final tokens = context.salatTokens;
+    final guidance = GoogleFonts.tajawal(
+      fontSize: 15,
+      color: tokens.palette.accentText,
+      height: 1.5,
+    );
     return ListTile(
-      title: Text(
-        text,
-        textAlign: TextAlign.right,
-        style: GoogleFonts.tajawal(
-          fontSize: 17,
-          color: tokens.palette.text,
-          height: 1.6,
-        ),
+      title: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (note case final note?)
+            Text(note, textAlign: TextAlign.right, style: guidance),
+          Text(
+            text,
+            textAlign: TextAlign.right,
+            style: instruction
+                ? guidance
+                : GoogleFonts.tajawal(
+                    fontSize: 17,
+                    color: tokens.palette.text,
+                    height: 1.6,
+                  ),
+          ),
+        ],
       ),
-      subtitle: Text(
-        repeatLabel,
-        textAlign: TextAlign.right,
-        style: GoogleFonts.tajawal(
-          fontSize: 15,
-          color: tokens.palette.accentText,
-          fontWeight: FontWeight.bold,
-        ),
-      ),
+      subtitle: repeatLabel.isEmpty
+          ? null
+          : Text(
+              repeatLabel,
+              textAlign: TextAlign.right,
+              style: GoogleFonts.tajawal(
+                fontSize: 15,
+                color: tokens.palette.accentText,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
     );
   }
 }

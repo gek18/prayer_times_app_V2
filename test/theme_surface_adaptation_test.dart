@@ -232,11 +232,14 @@ void main() {
           (sections.first as Map<String, dynamic>)['azkar'] as List<dynamic>;
       final firstEntry = firstDhikr.first as Map<String, dynamic>;
       expect(find.text(firstEntry['text'] as String), findsOneWidget);
-      final repeat = firstEntry['repeat'] as int;
+      // References stay in the asset; only an established repeat count shows.
+      expect(find.textContaining(firstEntry['source'] as String), findsNothing);
+      final counted = firstDhikr.cast<Map<String, dynamic>>().firstWhere(
+            (entry) => entry['repeat'] is int,
+          );
       expect(
-        find.text(
-            '${AppLocalizations.of(tester.element(find.byType(HisnPage))).hisnRepeatCount(repeat)}'
-            ' · ${firstEntry['source']}'),
+        find.text(AppLocalizations.of(tester.element(find.byType(HisnPage)))
+            .hisnRepeatCount(counted['repeat'] as int)),
         findsWidgets,
       );
       expect(tester.widget<Scaffold>(find.byType(Scaffold)).backgroundColor,
