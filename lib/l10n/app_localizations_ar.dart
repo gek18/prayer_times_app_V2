@@ -841,7 +841,11 @@ class AppLocalizationsAr extends AppLocalizations {
   String get qiblaCalibrate => 'حرّك الهاتف على شكل 8 لتحسين دقة البوصلة';
 
   @override
-  String get hisnTitle => 'حصن المسلم';
+  String get hisnSourceCredit =>
+      'المصادر: القرآن الكريم (نص Tanzil.net، © 2007-2026 Tanzil Project، رخصة CC BY 3.0)، وصحيح البخاري، وصحيح مسلم، وسنن أبي داود';
+
+  @override
+  String get hisnTitle => 'الأذكار';
 
   @override
   String get hisnLoading => 'جارٍ تحميل الأذكار';

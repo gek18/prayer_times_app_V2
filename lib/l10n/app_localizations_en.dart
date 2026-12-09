@@ -857,7 +857,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Move the phone in a figure eight to improve compass accuracy.';
 
   @override
-  String get hisnTitle => 'Hisn al-Muslim';
+  String get hisnSourceCredit =>
+      'Sources: the Quran (Tanzil.net text, © 2007-2026 Tanzil Project, CC BY 3.0), Sahih al-Bukhari, Sahih Muslim and Sunan Abi Dawud';
+
+  @override
+  String get hisnTitle => 'Adhkar';
 
   @override
   String get hisnLoading => 'Loading supplications';

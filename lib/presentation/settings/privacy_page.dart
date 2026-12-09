@@ -23,19 +23,16 @@ class PrivacyPage extends ConsumerWidget {
           icon: Icons.phone_android_outlined,
           text: l.privacyDiagnostics,
         ),
-        if (ExternalLinks.privacyPolicy case final String url)
-          SettingsRow(
-            title: l.privacyPolicy,
-            icon: Icons.open_in_new,
-            onTap: () => _open(context, Uri.parse(url)),
-          )
-        else
-          SettingsRow(
-            title: l.privacyPolicy,
-            summary: l.privacyPolicyPending,
-            icon: Icons.info_outline,
-            onTap: () => _openSupportFallback(context),
-          ),
+        SettingsRow(
+          title: l.privacyPolicy,
+          icon: Icons.open_in_new,
+          onTap: () => _open(context, Uri.parse(ExternalLinks.privacyPolicy)),
+        ),
+        SettingsRow(
+          title: l.supportTitle,
+          icon: Icons.open_in_new,
+          onTap: () => _open(context, Uri.parse(ExternalLinks.supportPage)),
+        ),
       ]),
       SizedBox(height: t.space5),
       FutureBuilder<bool>(

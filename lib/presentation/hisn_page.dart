@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:google_fonts/google_fonts.dart';
+import 'package:url_launcher/url_launcher.dart';
 import 'package:prayer_times_app/core/theme/salat_design_tokens.dart';
 import 'package:prayer_times_app/l10n/app_localizations.dart';
 
@@ -128,8 +129,25 @@ class _HisnPageState extends State<HisnPage> {
                       horizontal: tokens.space4,
                       vertical: tokens.space3,
                     ),
-                    itemCount: _hisnData.length,
+                    itemCount: _hisnData.length + 1,
                     itemBuilder: (context, index) {
+                      if (index == _hisnData.length) {
+                        return Padding(
+                          padding: EdgeInsets.all(tokens.space3),
+                          // Tanzil's terms require a link to tanzil.net.
+                          child: TextButton(
+                            onPressed: () => launchUrl(
+                              Uri.parse('https://tanzil.net'),
+                              mode: LaunchMode.externalApplication,
+                            ),
+                            child: Text(
+                              l10n.hisnSourceCredit,
+                              textAlign: TextAlign.center,
+                              style: tokens.actionLabel,
+                            ),
+                          ),
+                        );
+                      }
                       final section = _hisnData[index] as Map<String, dynamic>;
                       final azkar = section['azkar'] as List<dynamic>;
                       return Card(
@@ -164,10 +182,16 @@ class _HisnPageState extends State<HisnPage> {
                                     'hisn-dhikr-$index-$itemIndex'),
                                 text: (azkar[itemIndex]
                                     as Map<String, dynamic>)['text'] as String,
-                                repeatLabel: l10n.hisnRepeatCount(
-                                  (azkar[itemIndex]
-                                      as Map<String, dynamic>)['repeat'] as int,
-                                ),
+                                repeatLabel: [
+                                  if ((azkar[itemIndex]
+                                          as Map<String, dynamic>)['repeat']
+                                      case final int repeat)
+                                    l10n.hisnRepeatCount(repeat),
+                                  if ((azkar[itemIndex]
+                                          as Map<String, dynamic>)['source']
+                                      case final String source)
+                                    source,
+                                ].join(' · '),
                               ),
                           ],
                         ),

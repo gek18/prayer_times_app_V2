@@ -10,8 +10,8 @@ attribution.
 | Tajawal and Roboto Mono fonts | SIL Open Font License 1.1 notices in `assets/fonts/licenses/`; also registered on the in-app license page. | Attributed |
 | Bootstrap SVG icons | MIT notice in `assets/icons/LICENSE-bootstrap-icons.txt`; the `bi-*` icon artwork is from [Bootstrap Icons](https://github.com/twbs/icons). | Attributed |
 | Timezone boundary data | ODbL attribution registered by `lib/data/services/timezone_boundary_license.dart`. | Attributed |
-| Hisn al-Muslim JSON | The text is identified as [Hisn al-Muslim](https://islamhouse.com/en/books/2846907), whose author is Saeed Bin Ali Bin Wahf Al-Qahtani. The repository has no source-edition or reuse-permission record for this exact JSON. | Owner confirmation needed |
-| Quran excerpts | No separate Quran text dataset was found; excerpts occur within the Hisn al-Muslim JSON. | Covered by Hisn source question |
+| Supplication collection JSON | Compiled for this app from the Quran and the Sahih of al-Bukhari, Sahih Muslim and Sunan Abi Dawud; each entry carries its reference. No book compilation's text is used. Record: `docs/hisn/SOURCE.md`. | Referenced; classical texts |
+| Quran excerpts | No separate Quran text dataset was found; excerpts occur within the Hisn al-Muslim JSON. | Tanzil text, attributed on screen |
 | MP3 notification and recitation audio | The repository does not record source, performer rights, or reuse terms for the bundled files. | Owner confirmation needed |
 | App icon, back artwork, `qubla.svg`, and custom `back.svg` | No source or license record for these assets is present in the repository. Bootstrap icon notices do not cover these custom assets. | Owner confirmation needed unless original or separately licensed |
 

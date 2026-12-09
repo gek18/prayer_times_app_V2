@@ -220,7 +220,7 @@ void main() {
             )
             .childrenDelegate
             .estimatedChildCount,
-        sections.length,
+        sections.length + 1, // the source credit closes the list
       );
       expect(find.byKey(const ValueKey('hisn-category-0')), findsOneWidget);
       final firstSection =
@@ -234,8 +234,9 @@ void main() {
       expect(find.text(firstEntry['text'] as String), findsOneWidget);
       final repeat = firstEntry['repeat'] as int;
       expect(
-        find.text(AppLocalizations.of(tester.element(find.byType(HisnPage)))
-            .hisnRepeatCount(repeat)),
+        find.text(
+            '${AppLocalizations.of(tester.element(find.byType(HisnPage))).hisnRepeatCount(repeat)}'
+            ' · ${firstEntry['source']}'),
         findsWidgets,
       );
       expect(tester.widget<Scaffold>(find.byType(Scaffold)).backgroundColor,

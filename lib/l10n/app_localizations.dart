@@ -1581,10 +1581,16 @@ abstract class AppLocalizations {
   /// **'Move the phone in a figure eight to improve compass accuracy.'**
   String get qiblaCalibrate;
 
+  /// No description provided for @hisnSourceCredit.
+  ///
+  /// In en, this message translates to:
+  /// **'Sources: the Quran (Tanzil.net text, © 2007-2026 Tanzil Project, CC BY 3.0), Sahih al-Bukhari, Sahih Muslim and Sunan Abi Dawud'**
+  String get hisnSourceCredit;
+
   /// No description provided for @hisnTitle.
   ///
   /// In en, this message translates to:
-  /// **'Hisn al-Muslim'**
+  /// **'Adhkar'**
   String get hisnTitle;
 
   /// No description provided for @hisnLoading.

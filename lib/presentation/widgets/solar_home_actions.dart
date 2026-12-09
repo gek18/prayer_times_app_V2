@@ -33,7 +33,7 @@ class SolarHomeActions extends StatelessWidget {
         Expanded(
           child: _HomeActionButton(
             key: const ValueKey<String>('action-hisn'),
-            label: 'حصن المسلم',
+            label: 'الأذكار',
             iconPath: 'assets/icons/book.svg',
             sortOrder: 9,
             onPressed: onHisnPressed,

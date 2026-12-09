@@ -9,9 +9,11 @@ import 'package:prayer_times_app/presentation/settings/privacy_page.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
-  test('website page URLs remain unset until published', () {
-    expect(ExternalLinks.privacyPolicy, isNull);
-    expect(ExternalLinks.supportPage, isNull);
+  test('approved website page URLs are set', () {
+    expect(ExternalLinks.privacyPolicy,
+        'https://structacode.dev/apps/salat/privacy/');
+    expect(ExternalLinks.supportPage,
+        'https://structacode.dev/apps/salat/support/');
     expect(ExternalLinks.developerWebsite, 'https://structacode.dev');
   });
 
@@ -27,7 +29,7 @@ void main() {
 
     expect(didOpen, isFalse);
     expect(opened?.scheme, 'mailto');
-    expect(opened?.path, 'alosmanwesam90@gmail.com');
+    expect(opened?.path, 'support@structacode.dev');
   });
 
   test('support email launcher exceptions are recoverable', () async {
@@ -66,13 +68,13 @@ void main() {
     await tester.tap(find.text('Open fallback'));
     await tester.pumpAndSettle();
     expect(
-      find.textContaining('alosmanwesam90@gmail.com'),
+      find.textContaining('support@structacode.dev'),
       findsOneWidget,
     );
     await tester.tap(find.text('Copy email'));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
-    expect(copiedEmail, 'alosmanwesam90@gmail.com');
+    expect(copiedEmail, 'support@structacode.dev');
     expect(tester.takeException(), isNull);
   });
 }
