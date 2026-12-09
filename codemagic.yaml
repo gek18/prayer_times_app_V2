@@ -18,7 +18,7 @@ workflows:
           xcode_version=$(xcodebuild -version | awk 'NR == 1 { print $2 }')
           case "$xcode_version" in 26.4|26.4.*) ;; *) echo "Expected Xcode 26.4.x, got $xcode_version" >&2; exit 1 ;; esac
           test "$(pod --version)" = "1.16.2"
-          test "$(awk '/^version:[[:space:]]*/ { print $2; exit }' pubspec.yaml)" = "3.2.0+2"
+          test "$(awk '/^version:[[:space:]]*/ { print $2; exit }' pubspec.yaml)" = "1.0.0+3"
           grep -Eq "^platform :ios, '15\.0'$" ios/Podfile
           grep -Fq 'PRODUCT_BUNDLE_IDENTIFIER = com.wisam.salatTime;' ios/Runner.xcodeproj/project.pbxproj
       - name: Get locked Flutter packages
@@ -345,8 +345,8 @@ workflows:
           short_version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")
           build_version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")
           test "$bundle_id" = "com.wisam.salatTime"
-          test "$short_version" = "3.2.0"
-          test "$build_version" = "2"
+          test "$short_version" = "1.0.0"
+          test "$build_version" = "3"
           location_text=$(/usr/libexec/PlistBuddy -c 'Print :NSLocationWhenInUseUsageDescription' "$app/Info.plist")
           test -n "$location_text"
           if /usr/libexec/PlistBuddy -c 'Print :NSLocationAlwaysUsageDescription' "$app/Info.plist" >/dev/null 2>&1; then exit 1; fi
@@ -431,7 +431,7 @@ workflows:
           esac
           test "$(pod --version)" = "1.16.2"
           app_version=$(awk '/^version:[[:space:]]*/ { print $2; exit }' pubspec.yaml)
-          test "$app_version" = "3.2.0+2"
+          test "$app_version" = "1.0.0+3"
       - name: Get locked Flutter packages
         script: |
           set -euo pipefail
@@ -532,7 +532,7 @@ workflows:
           esac
           test "$(pod --version)" = "1.16.2"
           app_version=$(awk '/^version:[[:space:]]*/ { print $2; exit }' pubspec.yaml)
-          test "$app_version" = "3.2.0+2"
+          test "$app_version" = "1.0.0+3"
       - name: Get locked Flutter packages
         script: |
           set -euo pipefail
@@ -641,7 +641,7 @@ workflows:
           xcode_version=$(printf '%s\n' "$xcode_output" | awk 'NR == 1 { print $2 }')
           case "$xcode_version" in 26.4|26.4.*) ;; *) echo "Expected Xcode 26.4.x, got: $xcode_version" >&2; exit 1 ;; esac
           test "$(pod --version)" = "1.16.2"
-          test "$(awk '/^version:[[:space:]]*/ { print $2; exit }' pubspec.yaml)" = "3.2.0+2"
+          test "$(awk '/^version:[[:space:]]*/ { print $2; exit }' pubspec.yaml)" = "1.0.0+3"
       - name: Get locked Flutter packages
         script: |
           set -euo pipefail
