@@ -480,9 +480,21 @@ workflows:
       - name: Build signed iOS IPA artifact
         script: |
           set -o pipefail
+          # App Store Connect already has iOS build 3; pubspec stays 1.0.0+3 for Android.
           flutter build ipa --release -v \
+            --build-number=4 \
             --export-options-plist="$HOME/export_options.plist" \
             2>&1 | tee build/codemagic-logs/flutter-build-ipa-testflight.log
+      - name: Verify signed IPA version, build number and bundle ID
+        script: |
+          set -euo pipefail
+          app=$(find build/ios/archive -type d -name Runner.app -print -quit)
+          test -n "$app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")" = "1.0.0"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = "4"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = "com.wisam.salatTime"
+          shasum -a 256 build/ios/ipa/*.ipa
+          ls -l build/ios/ipa/*.ipa
       - name: Verify privacy manifest in signed Runner.app
         script: |
           set -euo pipefail
