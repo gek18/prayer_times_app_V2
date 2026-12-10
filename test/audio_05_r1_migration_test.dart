@@ -25,6 +25,7 @@ class FakeAndroidNotifications extends AndroidFlutterLocalNotificationsPlugin {
   final pending = <int>{};
   final events = <String>[];
   final created = <String>[];
+  final scheduledDetails = <AndroidNotificationDetails?>[];
   bool unreadableChannels = false;
   String? failCreateOnce;
   Object? failSchedule;
@@ -85,6 +86,7 @@ class FakeAndroidNotifications extends AndroidFlutterLocalNotificationsPlugin {
   }) async {
     if (failSchedule != null) throw failSchedule!;
     events.add('schedule:$id');
+    scheduledDetails.add(notificationDetails);
     pending.add(id);
   }
 
@@ -398,6 +400,22 @@ void main() {
       expect(madinah.playSound, isTrue);
       expect(h.android.channels[_shortChannel], isNotNull);
       expect(h.android.channels['prayer_reminder_channel'], isNotNull);
+    });
+  });
+
+  group('RC-01-R5: Android 16 forced grouping', () {
+    test('every scheduled alert joins the app group and alerts itself',
+        () async {
+      h.legacyInstall();
+      expect(await h.service.scheduleCachedNotifications(), isTrue);
+
+      final details = h.android.scheduledDetails;
+      expect(details, isNotEmpty);
+      for (final d in details) {
+        expect(d!.groupKey, 'salat_time_prayer_alerts');
+        expect(d.setAsGroupSummary, isFalse);
+        expect(d.groupAlertBehavior, GroupAlertBehavior.all);
+      }
     });
   });
 }

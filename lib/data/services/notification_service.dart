@@ -703,6 +703,9 @@ class NotificationService
       notification.isReminder ? 'تذكير' : 'أذان',
       importance: Importance.max,
       priority: Priority.high,
+      // Android 16 force-groups and silences ungrouped notifications before
+      // alerting; an app group is only regrouped after its sound starts.
+      groupKey: 'salat_time_prayer_alerts',
       playSound: !silent,
       sound: entry == null
           ? null
