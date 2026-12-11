@@ -52,6 +52,15 @@ target 'Runner' do
           config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] = definitions
         end
         
+        if target.name == 'geolocator_apple'
+          # Foreground-only app: compile out geolocator's requestAlwaysAuthorization path (ITMS-90683).
+          definitions = config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] || ['$(inherited)']
+          definitions = definitions.split(/\s+/) if definitions.is_a?(String)
+          definitions = definitions.reject { |value| value.start_with?('BYPASS_PERMISSION_LOCATION_ALWAYS=') }
+          definitions << 'BYPASS_PERMISSION_LOCATION_ALWAYS=1'
+          config.build_settings['GCC_PREPROCESSOR_DEFINITIONS'] = definitions
+        end
+
         # تعطيل توزيع المكتبات لمنع الانهيار
         config.build_settings['BUILD_LIBRARY_FOR_DISTRIBUTION'] = 'NO'
         
