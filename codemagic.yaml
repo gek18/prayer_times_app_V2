@@ -731,3 +731,85 @@ workflows:
       - build/ios/ipa/*.ipa
       - build/codemagic-logs/*.log
       - /tmp/xcodebuild_logs/*.log
+
+  ios_upload_verified_ipa:
+    name: iOS upload verified IPA 1.0.0 (4) (manual, no build)
+    max_build_duration: 30
+    instance_type: mac_mini_m2
+    # Uploads the already verified RC-03-C IPA unchanged: no build, dependency, signing or export steps.
+    integrations:
+      app_store_connect: codemagic-prayer-ios
+    environment:
+      groups:
+        - codemagic_api # secret CM_API_TOKEN only
+      xcode: 26.4
+      vars:
+        SOURCE_APP_ID: 6afcb87b5cdef9fa3554e6df # Codemagic application of the RC-03-C build
+        SOURCE_BUILD_ID: 6b1b3df1dbc5e11544786e79 # RC-03-C build that exported the verified IPA
+        SOURCE_WORKFLOW_ID: ios_testflight_signed
+        EXPECTED_IPA_SHA256: acc1479203112ca98943cf9027c573d824650a85150d85cd06c6b92f1a09e97e
+        EXPECTED_IPA_SIZE: "33623528"
+        EXPECTED_BUNDLE_ID: com.wisam.salatTime
+        EXPECTED_VERSION: 1.0.0
+        EXPECTED_BUILD: "4"
+    # No triggering events: start this workflow manually in Codemagic.
+    scripts:
+      - name: Fetch and verify the approved IPA (fail closed)
+        script: |
+          set -euo pipefail
+          rm -rf build/ios/ipa
+          case "$SOURCE_BUILD_ID" in
+            *[!0-9a-f]*|'') echo 'SOURCE_BUILD_ID is not a Codemagic build id.' >&2; exit 1 ;;
+          esac
+          test "${#SOURCE_BUILD_ID}" -eq 24
+          test -n "${CM_API_TOKEN:-}"
+          work=$(mktemp -d)
+          # The token is read from stdin by curl, so it never appears in arguments or logs.
+          printf 'header = "x-auth-token: %s"\n' "$CM_API_TOKEN" | curl --config - \
+            --fail --silent --show-error --proto '=https' --max-redirs 0 \
+            -o "$work/build.json" "https://codemagic.io/api/v3/builds/$SOURCE_BUILD_ID"
+          python3 - "$work/build.json" "$work/url.txt" <<'PY'
+          import json, os, sys
+          from urllib.parse import urlparse
+          b = json.load(open(sys.argv[1]))["data"]
+          def need(ok, msg):
+              if not ok:
+                  sys.exit("Verification failed: " + msg)
+          need(b["app_id"] == os.environ["SOURCE_APP_ID"], "unexpected source application")
+          need(b["id"] == os.environ["SOURCE_BUILD_ID"], "unexpected source build")
+          need(b["status"] == "finished", "source build status is " + str(b["status"]))
+          need(b["workflow"]["id"] == os.environ["SOURCE_WORKFLOW_ID"], "unexpected source workflow")
+          ipas = [a for a in b["artifacts"] if a["type"] == "ipa" or a["name"].lower().endswith(".ipa")]
+          need(len(ipas) == 1, "expected exactly one IPA artifact, found %d" % len(ipas))
+          a = ipas[0]
+          need(a["size_in_bytes"] == int(os.environ["EXPECTED_IPA_SIZE"]), "artifact size mismatch")
+          need(a["version_name"] in (None, os.environ["EXPECTED_VERSION"]), "artifact version_name mismatch")
+          need(a["version_code"] in (None, os.environ["EXPECTED_BUILD"]), "artifact version_code mismatch")
+          need(urlparse(a["short_lived_download_url"]).scheme == "https", "download URL is not HTTPS")
+          open(sys.argv[2], "w").write(a["short_lived_download_url"])
+          print("Source build, workflow and single IPA artifact verified.")
+          PY
+          # The short-lived URL is pre-authorized: it is fetched without the API token, HTTPS only.
+          curl --fail --silent --show-error --location --max-redirs 3 --proto '=https' --proto-redir '=https' \
+            -o "$work/candidate.ipa" "$(cat "$work/url.txt")"
+          test "$(stat -f%z "$work/candidate.ipa")" = "$EXPECTED_IPA_SIZE"
+          echo "$EXPECTED_IPA_SHA256  $work/candidate.ipa" | shasum -a 256 -c -
+          apps=$(unzip -Z1 "$work/candidate.ipa" | grep -E '^Payload/[^/]+\.app/Info\.plist$' || true)
+          test "$(printf '%s\n' "$apps" | grep -c .)" -eq 1
+          unzip -p "$work/candidate.ipa" "$apps" > "$work/Info.plist"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$work/Info.plist")" = "$EXPECTED_BUNDLE_ID"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$work/Info.plist")" = "$EXPECTED_VERSION"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$work/Info.plist")" = "$EXPECTED_BUILD"
+          # Only a fully verified IPA enters the publishing artifact path.
+          mkdir -p build/ios/ipa
+          mv "$work/candidate.ipa" build/ios/ipa/salat-time-1.0.0-4.ipa
+          shasum -a 256 build/ios/ipa/salat-time-1.0.0-4.ipa
+          ls -l build/ios/ipa/
+    artifacts:
+      - build/ios/ipa/*.ipa
+    publishing:
+      app_store_connect:
+        auth: integration
+        # Upload only: no TestFlight beta groups, no review or App Store submission, no release settings.
+        submit_to_testflight: false
+        submit_to_app_store: false
