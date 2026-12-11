@@ -431,7 +431,7 @@ workflows:
           esac
           test "$(pod --version)" = "1.16.2"
           app_version=$(awk '/^version:[[:space:]]*/ { print $2; exit }' pubspec.yaml)
-          test "$app_version" = "1.0.0+3"
+          test "$app_version" = "1.0.0+4" || { echo "Expected pubspec version 1.0.0+4, got: $app_version" >&2; exit 1; }
       - name: Get locked Flutter packages
         script: |
           set -euo pipefail
@@ -480,7 +480,7 @@ workflows:
       - name: Build signed iOS IPA artifact
         script: |
           set -o pipefail
-          # App Store Connect already has iOS builds 3 and 4; pubspec stays 1.0.0+3 for Android.
+          # App Store Connect already has iOS builds 3 and 4; pubspec is 1.0.0+4 (Android RC3); the iOS build number is overridden to 5.
           flutter build ipa --release -v \
             --build-number=5 \
             --export-options-plist="$HOME/export_options.plist" \
