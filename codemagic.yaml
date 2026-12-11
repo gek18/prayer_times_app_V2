@@ -733,10 +733,10 @@ workflows:
       - /tmp/xcodebuild_logs/*.log
 
   ios_upload_verified_ipa:
-    name: iOS upload verified IPA 1.0.0 (4) (manual, no build)
+    name: iOS upload verified IPA 1.0.0 (5) (manual, no build)
     max_build_duration: 30
     instance_type: mac_mini_m2
-    # Uploads the already verified RC-03-C IPA unchanged: no build, dependency, signing or export steps.
+    # Uploads the already verified Build 5 IPA unchanged: no build, dependency, signing or export steps.
     integrations:
       app_store_connect: codemagic-prayer-ios
     environment:
@@ -744,14 +744,14 @@ workflows:
         - codemagic_api # secret CM_API_TOKEN only
       xcode: 26.4
       vars:
-        SOURCE_APP_ID: 6afcb87b5cdef9fa3554e6df # Codemagic application of the RC-03-C build
-        SOURCE_BUILD_ID: 6b1b3df1dbc5e11544786e79 # RC-03-C build that exported the verified IPA
+        SOURCE_APP_ID: 6afcb87b5cdef9fa3554e6df # Codemagic application of the Build 5 source build
+        SOURCE_BUILD_ID: 6b1c31f2dbc5e1154478d422 # Build 5 ios_testflight_signed build that exported the verified IPA
         SOURCE_WORKFLOW_ID: ios_testflight_signed
-        EXPECTED_IPA_SHA256: acc1479203112ca98943cf9027c573d824650a85150d85cd06c6b92f1a09e97e
-        EXPECTED_IPA_SIZE: "33623528"
+        EXPECTED_IPA_SHA256: ae417f987b9d79f12a7c028caf1a91cc07e67c5007e66951c4b702d2de58b488
+        EXPECTED_IPA_SIZE: "33632036"
         EXPECTED_BUNDLE_ID: com.wisam.salatTime
         EXPECTED_VERSION: 1.0.0
-        EXPECTED_BUILD: "4"
+        EXPECTED_BUILD: "5"
     # No triggering events: start this workflow manually in Codemagic.
     scripts:
       - name: Fetch and verify the approved IPA (fail closed)
@@ -802,8 +802,8 @@ workflows:
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$work/Info.plist")" = "$EXPECTED_BUILD"
           # Only a fully verified IPA enters the publishing artifact path.
           mkdir -p build/ios/ipa
-          mv "$work/candidate.ipa" build/ios/ipa/salat-time-1.0.0-4.ipa
-          shasum -a 256 build/ios/ipa/salat-time-1.0.0-4.ipa
+          mv "$work/candidate.ipa" build/ios/ipa/salat-time-1.0.0-5.ipa
+          shasum -a 256 build/ios/ipa/salat-time-1.0.0-5.ipa
           ls -l build/ios/ipa/
     artifacts:
       - build/ios/ipa/*.ipa
