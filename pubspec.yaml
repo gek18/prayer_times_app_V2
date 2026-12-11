@@ -37,6 +37,9 @@ dependencies:
 
   # Storage & notifications
   shared_preferences: ^2.5.3
+  # STORAGE-01: exact pin. 2.5.x loses the app's registration when a background
+  # engine detaches on Flutter < 3.50 (flutter/flutter#197172); revisit on 3.50+.
+  shared_preferences_android: 2.4.28
   flutter_local_notifications: ^21.0.0
   workmanager: ^0.10.10
   permission_handler: ^12.0.1
