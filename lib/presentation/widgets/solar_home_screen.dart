@@ -3,6 +3,7 @@ import 'package:flutter_svg/flutter_svg.dart';
 
 import 'package:prayer_times_app/core/layout/adaptive_layout.dart';
 import 'package:prayer_times_app/core/theme/salat_design_tokens.dart';
+import 'package:prayer_times_app/data/repositories/location_repository.dart';
 import 'package:prayer_times_app/data/services/prayer_calculation.dart';
 import 'package:prayer_times_app/l10n/app_localizations.dart';
 import 'package:prayer_times_app/presentation/viewmodels/prayer_viewmodel.dart';
@@ -24,6 +25,7 @@ class SolarHomeScreen extends StatelessWidget {
     required this.onOpenQibla,
     required this.onOpenHisn,
     required this.onOpenDailyDetails,
+    this.onOpenLocationSettings,
     this.opaqueHeroFallback = false,
     super.key,
   });
@@ -37,6 +39,7 @@ class SolarHomeScreen extends StatelessWidget {
   final VoidCallback onOpenQibla;
   final VoidCallback onOpenHisn;
   final VoidCallback onOpenDailyDetails;
+  final VoidCallback? onOpenLocationSettings;
   final bool opaqueHeroFallback;
 
   @override
@@ -120,6 +123,30 @@ class SolarHomeScreen extends StatelessWidget {
                                   icon: Icons.refresh,
                                   onPressed: viewModel.retryStorageRead,
                                 ),
+                              if (displayedDay == null &&
+                                  onOpenLocationSettings != null &&
+                                  (state.locationAccessIssue ==
+                                          LocationAccessIssue
+                                              .permissionPermanentlyDenied ||
+                                      state.locationAccessIssue ==
+                                          LocationAccessIssue
+                                              .servicesDisabled)) ...[
+                                SizedBox(height: tokens.space2),
+                                LocationFlowAction(
+                                  key: const ValueKey(
+                                      'home-location-open-settings'),
+                                  label: state.locationAccessIssue ==
+                                          LocationAccessIssue.servicesDisabled
+                                      ? l10n.locationOpenServicesSettings
+                                      : l10n.locationOpenAppSettings,
+                                  semanticsLabel: state.locationAccessIssue ==
+                                          LocationAccessIssue.servicesDisabled
+                                      ? l10n.locationOpenServicesSettings
+                                      : l10n.locationOpenAppSettings,
+                                  icon: Icons.settings_outlined,
+                                  onPressed: onOpenLocationSettings,
+                                ),
+                              ],
                             ],
                             SizedBox(height: tokens.space5),
                             if (displayedDay == null)

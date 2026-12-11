@@ -32,6 +32,23 @@ class NotificationPermissionCoordinator {
   final NativeDialogCoordinator _dialogCoordinator;
   Future<bool>? _launchOperation;
   bool _launchEvaluated = false;
+  ({bool handled, bool existingInstall})? _history;
+
+  /// Reads install history before first-launch setup saves a location, so a
+  /// freshly saved location is not mistaken for an earlier install.
+  Future<void> captureInstallHistory() async {
+    if (_history != null) return;
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      _history = (
+        handled: preferences.getBool(permissionAttemptedKey) ?? false,
+        existingInstall:
+            preferences.getKeys().any(_legacyInstallEvidenceKeys.contains),
+      );
+    } catch (error) {
+      developer.log('Notification permission history unavailable: $error');
+    }
+  }
 
   Future<void> waitUntilLaunchRequestSettles() async {
     await _launchOperation;
@@ -77,11 +94,12 @@ class NotificationPermissionCoordinator {
       var requestAlreadyHandled = false;
       try {
         preferences = await SharedPreferences.getInstance();
-        requestAlreadyHandled =
-            preferences.getBool(permissionAttemptedKey) ?? false;
-        hasExistingInstallEvidence = preferences.getKeys().any(
-              _legacyInstallEvidenceKeys.contains,
-            );
+        final history = _history;
+        requestAlreadyHandled = history?.handled ??
+            preferences.getBool(permissionAttemptedKey) ??
+            false;
+        hasExistingInstallEvidence = history?.existingInstall ??
+            preferences.getKeys().any(_legacyInstallEvidenceKeys.contains);
       } catch (error) {
         developer.log('Notification permission history unavailable: $error');
       }

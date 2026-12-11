@@ -358,24 +358,34 @@ void main() {
     });
   }
 
-  testWidgets('D06 GPS retry opens first review and confirms explicitly',
+  testWidgets(
+      'UX-01 GPS retry applies the first location with no confirm or review',
       (tester) async {
     final repo = _LocationRepository()
       ..noCache = true
       ..failCurrentResolution = true;
     final h = await _pumpOverview(tester, repository: repo);
     repo.failCurrentResolution = false;
+    await tester
+        .tap(find.byKey(const ValueKey<String>('location-use-current')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey<String>('location-current-confirm')),
+        findsNothing);
+    expect(find.byType(LocationImpactReviewPage), findsNothing);
+    expect(repo.persistCalls, 1);
+    expect(h.viewModel.city, _ankara.city);
+    expect(h.notifications.schedules, 1);
+    await _dispose(tester, h);
+  });
+
+  testWidgets('UX-01 changing an existing location keeps confirm and review',
+      (tester) async {
+    final repo = _LocationRepository();
+    final h = await _pumpOverview(tester, repository: repo);
+    expect(h.viewModel.dayResult, isNotNull);
     await _requestCurrentLocation(tester);
     expect(find.byType(LocationImpactReviewPage), findsOneWidget);
     expect(repo.persistCalls, 0);
-    await tester.ensureVisible(
-        find.byKey(const ValueKey<String>('location-confirm-apply')));
-    await tester
-        .tap(find.byKey(const ValueKey<String>('location-confirm-apply')));
-    await tester.pumpAndSettle();
-    expect(repo.persistCalls, 1);
-    expect(h.viewModel.city, _ankara.city);
-    expect(find.byType(LocationImpactReviewPage), findsNothing);
     await _dispose(tester, h);
   });
 
@@ -475,9 +485,6 @@ void main() {
     repo.pendingCurrent = Completer<LocationData>();
     await tester
         .tap(find.byKey(const ValueKey<String>('location-use-current')));
-    await tester.pumpAndSettle();
-    await tester
-        .tap(find.byKey(const ValueKey<String>('location-current-confirm')));
     await tester.pump();
     await tester.pumpWidget(const SizedBox.shrink());
     repo.pendingCurrent!.complete(_ankara);

@@ -381,8 +381,28 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
             saveSettings ?? PrayerCalculationSettingsRepository().saveVerified {
     WidgetsBinding.instance.addObserver(this);
     _startContextChecks();
-    unawaited(_initialize());
+    _initialization = _initialize();
+    unawaited(_initialization);
   }
+
+  late final Future<void> _initialization;
+  bool _savedLocationMissing = false;
+  LocationAccessIssue? _locationAccessIssue;
+
+  /// Why the last foreground location lookup failed, when access was the cause.
+  LocationAccessIssue? get locationAccessIssue => _locationAccessIssue;
+
+  /// True after startup found no saved location and storage was readable.
+  /// Zone and storage failures never start first-launch detection.
+  Future<bool> savedLocationMissing() async {
+    await _initialization;
+    return !_isDisposed && _savedLocationMissing && _dayResult == null;
+  }
+
+  /// Resolves, validates, persists and schedules the current device location
+  /// with no preview. Used for first-launch setup and the first-location retry.
+  Future<void> detectCurrentLocation({bool requestPermission = true}) =>
+      _fetchLocation(requestPermission: requestPermission);
 
   Future<void> _initialize() => _coordinate(_initializeNow);
 
@@ -433,6 +453,7 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
       }
       if (_isDisposed) return;
       _storageReadFailed = false;
+      _savedLocationMissing = true;
       _errorMessage = 'اختر موقعًا لحساب مواقيت الصلاة.';
       _isLoading = false;
       notifyListeners();
@@ -1225,22 +1246,26 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> _fetchLocation(
           {bool isBackgroundCheck = false,
-          bool refreshEvenIfUnchanged = false}) =>
+          bool refreshEvenIfUnchanged = false,
+          bool? requestPermission}) =>
       _refresh('location', () async {
         if (isBackgroundCheck && _usingManualLocation) return;
         await _fetchLocationNow(
             isBackgroundCheck: isBackgroundCheck,
-            refreshEvenIfUnchanged: refreshEvenIfUnchanged);
+            refreshEvenIfUnchanged: refreshEvenIfUnchanged,
+            requestPermission: requestPermission);
       });
 
   Future<void> _fetchLocationNow({
     bool isBackgroundCheck = false,
     bool refreshEvenIfUnchanged = false,
+    bool? requestPermission,
   }) async {
     final requestSequence = ++_locationRequestSequence;
     if (!isBackgroundCheck) {
       _isLoading = true;
       _errorMessage = '';
+      _locationAccessIssue = null;
       notifyListeners();
     }
 
@@ -1249,7 +1274,7 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
         oldLat: _dayResult?.coordinates.latitude,
         oldLon: _dayResult?.coordinates.longitude,
         forceFresh: !isBackgroundCheck,
-        requestPermission: !isBackgroundCheck,
+        requestPermission: requestPermission ?? !isBackgroundCheck,
       );
       if (_isDisposed || requestSequence != _locationRequestSequence) return;
 
@@ -1263,6 +1288,12 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
           countryChanged ||
           zoneChanged) {
         await _applyLocationCandidate(location);
+        // A rejected candidate keeps its error message; never leave the
+        // foreground lookup spinning.
+        if (!isBackgroundCheck && _isLoading && !_isDisposed) {
+          _isLoading = false;
+          notifyListeners();
+        }
       } else if (refreshEvenIfUnchanged) {
         await _calculateAndScheduleNow(location.latitude, location.longitude);
       } else if (!isBackgroundCheck) {
@@ -1277,7 +1308,17 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
         _isLoading = false;
         notifyListeners();
       } else if (!isBackgroundCheck) {
-        _errorMessage = 'تعذّر تحديد الموقع الحالي.';
+        _locationAccessIssue =
+            e is LocationAccessFailure ? e.issue : null;
+        _errorMessage = switch (_locationAccessIssue) {
+          LocationAccessIssue.permissionDenied =>
+            'تم رفض الوصول إلى الموقع. يمكنك اختيار مدينة يدويًا أو المحاولة مرة أخرى.',
+          LocationAccessIssue.permissionPermanentlyDenied =>
+            'الوصول إلى الموقع محظور في إعدادات النظام. يمكنك اختيار مدينة يدويًا أو تغيير إذن التطبيق.',
+          LocationAccessIssue.servicesDisabled =>
+            'خدمات الموقع متوقفة. يمكنك اختيار مدينة يدويًا أو تشغيلها من الإعدادات.',
+          null => 'تعذّر تحديد الموقع الحالي.',
+        };
         _isLoading = false;
         notifyListeners();
       }

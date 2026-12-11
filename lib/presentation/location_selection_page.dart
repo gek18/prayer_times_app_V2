@@ -80,7 +80,11 @@ class _LocationSelectionPageState extends State<LocationSelectionPage> {
     if (_resolvingCurrent) return;
     await widget.waitForNotificationPermissionFlow?.call();
     if (!mounted) return;
-    if (!await _dialogCoordinator.run(_confirmCurrentLocation) || !mounted) {
+    // A first location is applied directly; changing an existing one keeps
+    // the confirmation and impact preview.
+    final firstLocation = widget.viewModel.dayResult == null;
+    if (!firstLocation &&
+        (!await _dialogCoordinator.run(_confirmCurrentLocation) || !mounted)) {
       return;
     }
     setState(() {
@@ -92,6 +96,17 @@ class _LocationSelectionPageState extends State<LocationSelectionPage> {
       final candidate =
           await widget.viewModel.resolveCurrentLocationCandidate();
       if (!mounted) return;
+      if (firstLocation) {
+        final result = await widget.viewModel.applyLocationCandidate(candidate);
+        if (!mounted) return;
+        if (result == LocationApplicationResult.rejected) {
+          setState(() => _operationError =
+              AppLocalizations.of(context).locationApplyFailure);
+        } else {
+          Navigator.of(context).pop();
+        }
+        return;
+      }
       LocationImpactPreview preview;
       try {
         preview = await widget.viewModel.prepareLocationImpact(candidate);
