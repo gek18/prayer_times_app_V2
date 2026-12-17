@@ -53,6 +53,9 @@ void main() {
     tz.setLocalLocation(tz.getLocation('Europe/Istanbul'));
     HijriCalendar.setLocal('ar');
     GoogleFonts.config.allowRuntimeFetching = false;
+    await (FontLoader('NotoNaskhArabic')
+          ..addFont(rootBundle.load('assets/fonts/NotoNaskhArabic.ttf')))
+        .load();
     await (FontLoader('MaterialIcons')
           ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf')))
         .load();
@@ -223,6 +226,8 @@ void main() {
         sections.length + 1, // the source credit closes the list
       );
       expect(find.byKey(const ValueKey('hisn-category-0')), findsOneWidget);
+      expect(find.text('أذكار الصباح'), findsOneWidget);
+      expect(find.byIcon(Icons.book_outlined), findsNothing);
       final firstSection =
           find.byKey(const PageStorageKey<String>('hisn-section-0'));
       await tester.ensureVisible(firstSection);
@@ -232,6 +237,10 @@ void main() {
           (sections.first as Map<String, dynamic>)['azkar'] as List<dynamic>;
       final firstEntry = firstDhikr.first as Map<String, dynamic>;
       expect(find.text(firstEntry['text'] as String), findsOneWidget);
+      final reading =
+          tester.widget<Text>(find.text(firstEntry['text'] as String));
+      expect(reading.style?.fontFamily, 'NotoNaskhArabic');
+      expect(reading.textDirection, TextDirection.rtl);
       // References stay in the asset; only an established repeat count shows.
       expect(find.textContaining(firstEntry['source'] as String), findsNothing);
       final counted = firstDhikr.cast<Map<String, dynamic>>().firstWhere(

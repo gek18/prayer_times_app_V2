@@ -16,6 +16,30 @@ import AVFoundation
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     GeneratedPluginRegistrant.register(with: self)
+    if let registrar = registrar(forPlugin: "PrayerNotificationSettings") {
+      let channel = FlutterMethodChannel(name: "com.wisam.salatTime/notification_settings",
+                                         binaryMessenger: registrar.messenger())
+      channel.setMethodCallHandler { call, result in
+        guard call.method == "open" else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        let destination: String
+        if #available(iOS 16.0, *) {
+          destination = UIApplication.openNotificationSettingsURLString
+        } else if #available(iOS 15.4, *) {
+          destination = UIApplicationOpenNotificationSettingsURLString
+        } else {
+          result(false)
+          return
+        }
+        guard let url = URL(string: destination) else {
+          result(false)
+          return
+        }
+        UIApplication.shared.open(url, options: [:]) { opened in result(opened) }
+      }
+    }
     if let registrar = registrar(forPlugin: "AdhanPreview") {
       let channel = FlutterMethodChannel(name: "com.wisam.salatTime/adhan_preview/v1",
                                          binaryMessenger: registrar.messenger())

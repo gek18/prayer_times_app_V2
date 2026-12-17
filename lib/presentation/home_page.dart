@@ -19,6 +19,7 @@ import 'package:prayer_times_app/presentation/settings/app_settings_page.dart';
 import 'package:prayer_times_app/presentation/daily_prayer_details_page.dart';
 import 'package:prayer_times_app/presentation/viewmodels/prayer_viewmodel.dart';
 import 'package:prayer_times_app/presentation/widgets/prayer_banner_ad.dart';
+import 'package:prayer_times_app/presentation/widgets/notification_denied_dialog.dart';
 import 'package:prayer_times_app/presentation/widgets/solar_home_screen.dart';
 
 class HomePage extends ConsumerStatefulWidget {
@@ -139,6 +140,14 @@ class _HomePageState extends ConsumerState<HomePage> {
           notificationsEnabled: service.areNotificationsEnabled,
           requestPermissions: service.requestPermissions,
           requestNeeded: service.notificationRequestNeeded,
+          onDenied: () async {
+            await _untilForeground();
+            if (!mounted) return;
+            await showNotificationDeniedDialog(
+              context,
+              service.openNotificationSettings,
+            );
+          },
           onGranted: () async {
             if (!mounted) return;
             await ref

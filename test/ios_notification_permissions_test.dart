@@ -24,6 +24,26 @@ NotificationsEnabledOptions _status({
 }
 
 void main() {
+  for (final supported in [true, false]) {
+    testWidgets('direct notification settings supported: $supported',
+        (tester) async {
+      const direct = MethodChannel('com.wisam.salatTime/notification_settings');
+      const general = MethodChannel('flutter.baseflow.com/permissions/methods');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      final calls = <String>[];
+      messenger.setMockMethodCallHandler(direct, (call) async {
+        calls.add(call.method);
+        return supported;
+      });
+      messenger.setMockMethodCallHandler(general, (call) async {
+        calls.add(call.method);
+        return true;
+      });
+      expect(await NotificationService().openNotificationSettings(), isTrue);
+      expect(calls, ['open', if (!supported) 'openAppSettings']);
+    });
+  }
+
   group('native notification authorization request platform routing', () {
     test('Android uses the Android runtime permission request', () async {
       var androidRequests = 0;

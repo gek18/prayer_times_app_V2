@@ -1,6 +1,10 @@
 package com.wisam.salatTime
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import android.hardware.GeomagneticField
+import android.os.Build
+import android.provider.Settings
 import android.os.Bundle
 import com.google.android.gms.ads.MobileAds
 import io.flutter.embedding.android.FlutterActivity
@@ -20,6 +24,24 @@ class MainActivity: FlutterActivity() {
 
   override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
     super.configureFlutterEngine(flutterEngine)
+    MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
+      "com.wisam.salatTime/notification_settings").setMethodCallHandler { call, result ->
+      if (call.method != "open") {
+        result.notImplemented()
+      } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+        result.success(false)
+      } else {
+        try {
+          startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+            .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+          result.success(true)
+        } catch (_: ActivityNotFoundException) {
+          result.success(false)
+        } catch (_: SecurityException) {
+          result.success(false)
+        }
+      }
+    }
     MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
       "com.wisam.salatTime/adhan_preview/v1").setMethodCallHandler { call, result ->
       when (call.method) {

@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show kDebugMode, mapEquals;
 import 'settings_widgets.dart';
 import 'appearance_settings.dart';
 import 'package:prayer_times_app/presentation/widgets/location_flow_widgets.dart';
+import 'package:prayer_times_app/presentation/widgets/notification_denied_dialog.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:prayer_times_app/data/services/notification_service.dart';
 import 'package:prayer_times_app/core/services/notification_permission_coordinator.dart';
@@ -195,11 +196,18 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
         return;
       }
 
-      await ref
-          .read(nativeDialogCoordinatorProvider)
-          .run(service.requestPermissions);
-      final enabled = await service.areNotificationsEnabled();
-      await permissions.recordPermissionAttempt();
+      final enabled = await ref.read(nativeDialogCoordinatorProvider).run(() async {
+        final granted = await service.requestPermissions();
+        await permissions.recordPermissionAttempt();
+        if (granted || await service.areNotificationsEnabled()) return true;
+        if (mounted) {
+          await showNotificationDeniedDialog(
+            context,
+            service.openNotificationSettings,
+          );
+        }
+        return false;
+      });
       if (!mounted) return;
       setState(() => _notificationPermissionAttempted = true);
       await _checkPermissions(showPrompt: false);

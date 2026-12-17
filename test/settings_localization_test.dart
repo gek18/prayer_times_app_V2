@@ -287,6 +287,23 @@ void main() {
         findsOneWidget);
   });
 
+  testWidgets('declined notification prompt opens app settings on demand',
+      (tester) async {
+    final service = _Permissions(false, true)..grantNotificationRequest = false;
+    final l10n = await _open(tester, 'en', notificationService: service);
+    await tester.tap(find.byKey(const ValueKey('settings-notification-access')));
+    await tester.pumpAndSettle();
+    expect(find.text(l10n.settingsPermissionsNotificationsBody), findsOneWidget);
+    expect(service.notificationSettingsOpens, 0);
+    await tester.tap(find.descendant(
+      of: find.byType(AlertDialog),
+      matching: find.text(l10n.settingsNotificationSettingsAction),
+    ));
+    await tester.pumpAndSettle();
+    expect(service.notificationSettingsOpens, 1);
+    expect(find.text(l10n.settingsPermissionsNotificationsBody), findsNothing);
+  });
+
   testWidgets(
       'notification access requests once, then offers settings recovery',
       (tester) async {
@@ -296,6 +313,10 @@ void main() {
     await tester.tap(action);
     await tester.pumpAndSettle();
     expect(service.notificationPermissionRequests, 1);
+    expect(find.text(l10n.settingsPermissionsNotificationsBody), findsOneWidget);
+    await tester.tap(find.text(l10n.settingsPermissionLater));
+    await tester.pumpAndSettle();
+    expect(service.notificationSettingsOpens, 0);
     expect(find.text(l10n.settingsNotificationSettingsAction), findsOneWidget);
 
     await tester.tap(action);

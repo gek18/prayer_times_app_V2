@@ -314,6 +314,14 @@ class NotificationService
   }
 
   Future<bool> openNotificationSettings() async {
+    const channel = MethodChannel('com.wisam.salatTime/notification_settings');
+    try {
+      if (await channel.invokeMethod<bool>('open') == true) return true;
+    } on MissingPluginException {
+      // Older builds only support the general app settings page.
+    } on PlatformException catch (error) {
+      developer.log('Notification settings unavailable: ${error.code}');
+    }
     try {
       return await openAppSettings();
     } catch (error) {

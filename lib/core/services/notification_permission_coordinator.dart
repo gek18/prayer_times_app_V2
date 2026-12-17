@@ -74,6 +74,7 @@ class NotificationPermissionCoordinator {
     required Future<bool> Function() notificationsEnabled,
     required Future<bool> Function() requestPermissions,
     required Future<void> Function() onGranted,
+    Future<void> Function()? onDenied,
     Future<bool?> Function()? requestNeeded,
   }) {
     final active = _launchOperation;
@@ -86,6 +87,7 @@ class NotificationPermissionCoordinator {
       notificationsEnabled: notificationsEnabled,
       requestPermissions: requestPermissions,
       onGranted: onGranted,
+      onDenied: onDenied,
       requestNeeded: requestNeeded,
     );
     _launchOperation = operation;
@@ -100,6 +102,7 @@ class NotificationPermissionCoordinator {
     required Future<bool> Function() notificationsEnabled,
     required Future<bool> Function() requestPermissions,
     required Future<void> Function() onGranted,
+    Future<void> Function()? onDenied,
     Future<bool?> Function()? requestNeeded,
   }) async {
     var requestedNativePermission = false;
@@ -166,7 +169,9 @@ class NotificationPermissionCoordinator {
         await _markHandled(preferences);
         requestedNativePermission = true;
         final requested = await requestPermissions();
-        return requested || await notificationsEnabled();
+        if (requested || await notificationsEnabled()) return true;
+        await onDenied?.call();
+        return false;
       } catch (error, stackTrace) {
         developer.log(
           'First-launch notification authorization failed: $error',

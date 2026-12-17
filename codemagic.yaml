@@ -394,8 +394,8 @@ workflows:
       - /tmp/xcodebuild_logs/*.log
       - ios/Podfile.lock
 
-  ios_testflight_signed:
-    name: iOS 1.1.0 (6) signed IPA (manual, no upload)
+  ios_110_upload_7:
+    name: iOS 1.1.0 (7) signed IPA and App Store Connect upload
     max_build_duration: 120
     instance_type: mac_mini_m2
     # App Store Connect integration configured in Codemagic.
@@ -482,8 +482,8 @@ workflows:
           set -o pipefail
           # iOS 1.0.0 used build 5. Keep the Android versionCode unchanged.
           flutter build ipa --release --no-pub -v \
-            --build-number=6 --dart-define=ADMOB_TEST_MODE=false \
-            --obfuscate --split-debug-info=build/symbols/ios-1.1.0-6 \
+            --build-number=7 --dart-define=ADMOB_TEST_MODE=false \
+            --obfuscate --split-debug-info=build/symbols/ios-1.1.0-7 \
             --export-options-plist="$HOME/export_options.plist" \
             2>&1 | tee build/codemagic-logs/flutter-build-ipa-testflight.log
       - name: Verify signed IPA version, build number and bundle ID
@@ -496,7 +496,8 @@ workflows:
           app="$work/Payload/Runner.app"
           codesign --verify --deep --strict "$app"
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")" = "1.1.0"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = "6"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = "7"
+          bash tool/check-ipa-slices.sh "${ipa[0]}"
           for sound in ios/Runner/Resources/*.caf; do
             test -s "$app/$(basename "$sound")"
           done
@@ -514,10 +515,15 @@ workflows:
           plutil -lint "$privacy_manifest"
     artifacts:
       - build/ios/ipa/*.ipa
-      - build/symbols/ios-1.1.0-6/*.symbols
+      - build/symbols/ios-1.1.0-7/*.symbols
       - build/ios/archive/*.xcarchive/dSYMs/**
       - build/codemagic-logs/*.log
       - /tmp/xcodebuild_logs/*.log
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: false
+        submit_to_app_store: false
 
   ios_testflight_upload:
     name: iOS TestFlight upload (manual, no automatic submission)

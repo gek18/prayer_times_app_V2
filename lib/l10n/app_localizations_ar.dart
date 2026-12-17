@@ -562,7 +562,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get settingsPermissionsNotificationsBody =>
-      'الإشعارات معطلة.\nيرجى تفعيلها من إعدادات الجهاز.';
+      'لن تصلك تنبيهات مواقيت الصلاة ما دامت الإشعارات معطّلة. يمكنك تفعيلها من إعدادات الجهاز.';
 
   @override
   String get settingsPermissionsExactBody =>
@@ -626,7 +626,7 @@ class AppLocalizationsAr extends AppLocalizations {
   String get settingsNotificationAccessAction => 'تفعيل الإشعارات';
 
   @override
-  String get settingsNotificationSettingsAction => 'فتح إعدادات الإشعارات';
+  String get settingsNotificationSettingsAction => 'فتح الإعدادات';
 
   @override
   String get settingsNotificationAccessSummary =>

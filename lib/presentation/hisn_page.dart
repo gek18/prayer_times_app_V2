@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show rootBundle;
-import 'package:google_fonts/google_fonts.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:prayer_times_app/core/theme/salat_design_tokens.dart';
 import 'package:prayer_times_app/l10n/app_localizations.dart';
@@ -18,6 +17,7 @@ class HisnPage extends StatefulWidget {
 }
 
 class _HisnPageState extends State<HisnPage> {
+  static final _titleMarks = RegExp(r'[\u064B-\u0652\u0670]');
   List<dynamic> _hisnData = [];
   bool _isLoading = false;
   bool _hasError = false;
@@ -67,16 +67,6 @@ class _HisnPageState extends State<HisnPage> {
         foregroundColor: palette.text,
         centerTitle: true,
         elevation: 0,
-        actions: [
-          Padding(
-            padding: EdgeInsetsDirectional.only(end: tokens.space4),
-            child: Icon(
-              Icons.book_outlined,
-              color: palette.accentText,
-              size: tokens.iconRegular,
-            ),
-          ),
-        ],
       ),
       body: Stack(
         children: [
@@ -170,7 +160,8 @@ class _HisnPageState extends State<HisnPage> {
                           childrenPadding:
                               EdgeInsets.only(bottom: tokens.space2),
                           title: Text(
-                            section['title'] as String,
+                            (section['title'] as String)
+                                .replaceAll(_titleMarks, ''),
                             style: tokens.actionLabel,
                           ),
                           children: [
@@ -229,26 +220,27 @@ class _DhikrTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = context.salatTokens;
-    final guidance = GoogleFonts.tajawal(
-      fontSize: 15,
+    final guidance = TextStyle(
+      fontFamily: 'NotoNaskhArabic',
+      fontSize: 17,
       color: tokens.palette.accentText,
-      height: 1.5,
+      height: 1.7,
     );
     return ListTile(
       title: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (note case final note?)
-            Text(note, textAlign: TextAlign.right, style: guidance),
+            Text(note, textDirection: TextDirection.rtl, style: guidance),
           Text(
             text,
+            textDirection: TextDirection.rtl,
             textAlign: TextAlign.right,
             style: instruction
                 ? guidance
-                : GoogleFonts.tajawal(
-                    fontSize: 17,
+                : guidance.copyWith(
+                    fontSize: 20,
                     color: tokens.palette.text,
-                    height: 1.6,
                   ),
           ),
         ],
@@ -258,9 +250,7 @@ class _DhikrTile extends StatelessWidget {
           : Text(
               repeatLabel,
               textAlign: TextAlign.right,
-              style: GoogleFonts.tajawal(
-                fontSize: 15,
-                color: tokens.palette.accentText,
+              style: guidance.copyWith(
                 fontWeight: FontWeight.bold,
               ),
             ),

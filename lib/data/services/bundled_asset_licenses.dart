@@ -9,6 +9,10 @@ void registerBundledAssetLicenses() {
       await rootBundle.loadString('assets/fonts/licenses/Tajawal-OFL.txt'),
     );
     yield LicenseEntryWithLineBreaks(
+      const ['Noto Naskh Arabic font'],
+      await rootBundle.loadString('assets/fonts/licenses/NotoNaskhArabic-OFL.txt'),
+    );
+    yield LicenseEntryWithLineBreaks(
       const ['Roboto Mono font'],
       await rootBundle.loadString('assets/fonts/licenses/RobotoMono-OFL.txt'),
     );

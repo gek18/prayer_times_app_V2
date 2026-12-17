@@ -66,8 +66,10 @@ void main() {
   test('fresh install denial is not requested again on a later launch',
       () async {
     var requestCount = 0;
+    var denials = 0;
     final firstLaunch = NotificationPermissionCoordinator();
     final granted = await firstLaunch.requestAtFirstLaunch(
+      onDenied: () async => denials++,
       notificationsEnabled: () async => false,
       requestPermissions: () async {
         requestCount++;
@@ -79,6 +81,7 @@ void main() {
 
     final subsequentLaunch = NotificationPermissionCoordinator();
     await subsequentLaunch.requestAtFirstLaunch(
+      onDenied: () async => denials++,
       notificationsEnabled: () async => false,
       requestPermissions: () async {
         requestCount++;
@@ -87,6 +90,7 @@ void main() {
       onGranted: () async {},
     );
     expect(requestCount, 1);
+    expect(denials, 1);
   });
 
   test('an unset permission-history value does not suppress fresh-install ask',

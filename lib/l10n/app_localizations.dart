@@ -1080,7 +1080,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsPermissionsNotificationsBody.
   ///
   /// In en, this message translates to:
-  /// **'Notifications are disabled.\nPlease enable them in device settings.'**
+  /// **'You won’t receive prayer time alerts while notifications are off. You can turn them on in your device settings.'**
   String get settingsPermissionsNotificationsBody;
 
   /// No description provided for @settingsPermissionsExactBody.
@@ -1194,7 +1194,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsNotificationSettingsAction.
   ///
   /// In en, this message translates to:
-  /// **'Open notification settings'**
+  /// **'Open settings'**
   String get settingsNotificationSettingsAction;
 
   /// No description provided for @settingsNotificationAccessSummary.

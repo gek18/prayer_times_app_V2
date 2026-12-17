@@ -572,7 +572,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsPermissionsNotificationsBody =>
-      'Notifications are disabled.\nPlease enable them in device settings.';
+      'You won’t receive prayer time alerts while notifications are off. You can turn them on in your device settings.';
 
   @override
   String get settingsPermissionsExactBody =>
@@ -639,7 +639,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsNotificationAccessAction => 'Enable notifications';
 
   @override
-  String get settingsNotificationSettingsAction => 'Open notification settings';
+  String get settingsNotificationSettingsAction => 'Open settings';
 
   @override
   String get settingsNotificationAccessSummary =>

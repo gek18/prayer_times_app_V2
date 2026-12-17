@@ -91,11 +91,16 @@ flutter:
     enable-swift-package-manager: false
   generate: true
   uses-material-design: true
+  fonts:
+    - family: NotoNaskhArabic
+      fonts:
+        - asset: assets/fonts/NotoNaskhArabic.ttf
   assets:
     - assets/icons/
     - assets/images/
     - assets/fonts/
     - assets/fonts/licenses/RobotoMono-OFL.txt
     - assets/fonts/licenses/Tajawal-OFL.txt
+    - assets/fonts/licenses/NotoNaskhArabic-OFL.txt
     - assets/legal/Apache-2.0.txt
     - assets/hisn_al_muslim.json
