@@ -2,9 +2,8 @@ import 'dart:async';
 import 'dart:developer' as developer;
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
-import 'package:intl/intl.dart';
-import 'package:hijri/hijri_calendar.dart';
 import 'package:prayer_times_app/data/repositories/location_repository.dart';
 import 'package:prayer_times_app/data/repositories/prayer_calculation_settings_repository.dart';
 import 'package:prayer_times_app/data/services/notification_service.dart';
@@ -15,146 +14,32 @@ import 'package:prayer_times_app/data/services/prayer_event_timeline.dart';
 import 'package:prayer_times_app/data/services/prayer_location_zone.dart';
 import 'package:timezone/timezone.dart' as tz;
 
+import 'prayer_display.dart';
+import 'prayer_operation_queue.dart';
+
+part 'prayer_impact.dart';
+
 final prayerViewModelProvider = ChangeNotifierProvider<PrayerViewModel>((ref) {
   final locationRepo = ref.watch(locationRepositoryProvider);
   final notificationService = ref.watch(notificationServiceProvider);
   return PrayerViewModel(locationRepo, notificationService);
 });
 
-enum LocationApplicationResult {
-  applied,
-  appliedWithNotificationWarning,
-  rejected,
-}
-
-enum LocationImpactApplyStatus {
-  applied,
-  appliedWithNotificationWarning,
-  reviewRequired,
-  rejected,
-}
-
-enum CalculationMethodApplyStatus {
-  applied,
-  appliedWithNotificationWarning,
-  reviewRequired,
-  rejected,
-  persistenceIndeterminate,
-}
-
-class LocationImpactPreview {
-  const LocationImpactPreview._({
-    required this.candidate,
-    required this.currentLocation,
-    required this.currentDay,
-    required this.proposedDay,
-    required this.comparisonDate,
-    required this.currentMethodName,
-    required this.proposedMethodName,
-    required this.isAutomaticMethod,
-    required this.timezonesDiffer,
-    required this.isDayBoundary,
-    required String fingerprint,
-    required _PreparedLocation prepared,
-  })  : _fingerprint = fingerprint,
-        _prepared = prepared;
-
-  bool get isFirstLocation => currentDay == null;
-
-  final LocationData candidate;
-  final LocationData? currentLocation;
-  final PrayerDayResult? currentDay;
-  final PrayerDayResult proposedDay;
-  final DateTime comparisonDate;
-  final String? currentMethodName;
-  final String proposedMethodName;
-  final bool isAutomaticMethod;
-  final bool timezonesDiffer;
-  final bool isDayBoundary;
-  final String _fingerprint;
-  final _PreparedLocation _prepared;
-}
-
-class LocationImpactApplyResult {
-  const LocationImpactApplyResult(this.status, {this.updatedPreview});
-
-  final LocationImpactApplyStatus status;
-  final LocationImpactPreview? updatedPreview;
-}
-
-class CalculationMethodImpactPreview {
-  const CalculationMethodImpactPreview._({
-    required this.currentPreferences,
-    required this.proposedPreferences,
-    required this.currentDay,
-    required this.proposedDay,
-    required this.currentLocation,
-    required this.comparisonDate,
-    required this.currentIsAutomatic,
-    required this.proposedIsAutomatic,
-    required this.timesUnchanged,
-    required String fingerprint,
-    required String activeContextFingerprint,
-    required _PreparedLocation prepared,
-  })  : _fingerprint = fingerprint,
-        _activeContextFingerprint = activeContextFingerprint,
-        _prepared = prepared;
-
-  final PrayerCalculationPreferences currentPreferences;
-  final PrayerCalculationPreferences proposedPreferences;
-  final PrayerDayResult currentDay;
-  final PrayerDayResult proposedDay;
-  final String currentLocation;
-  final DateTime comparisonDate;
-  final bool currentIsAutomatic;
-  final bool proposedIsAutomatic;
-  final bool timesUnchanged;
-  final String _fingerprint;
-  final String _activeContextFingerprint;
-  final _PreparedLocation _prepared;
-}
-
-class CalculationMethodApplyResult {
-  const CalculationMethodApplyResult(
-    this.status, {
-    this.updatedPreview,
-    this.methodOverride,
-  });
-
-  final CalculationMethodApplyStatus status;
-  final CalculationMethodImpactPreview? updatedPreview;
-  final PrayerMethod? methodOverride;
-}
-
-class CalculationMethodFlowResult {
-  const CalculationMethodFlowResult({
-    required this.methodOverride,
-    required this.notificationWarning,
-  });
-
-  final PrayerMethod? methodOverride;
-  final bool notificationWarning;
-}
-
-class CalculationMethodPreparationFailure implements Exception {
-  const CalculationMethodPreparationFailure(this.code);
-
-  final String code;
-}
-
-class _PreparedLocation {
-  const _PreparedLocation({
-    required this.timeline,
-    required this.day,
-    required this.calculatedDate,
-    required this.preferences,
-  });
-
-  final PrayerEventTimeline timeline;
-  final PrayerDayResult day;
-  final DateTime calculatedDate;
-  final PrayerCalculationPreferences preferences;
-}
+/// Snapshot the values used outside the live countdown. Selecting the mutable
+/// notifier alone would miss changes to its fields.
+final homePrayerSelection = prayerViewModelProvider.select((vm) => (
+      model: vm,
+      loading: vm.isLoading,
+      storageFailure: vm.storageReadFailed,
+      error: vm.errorMessage,
+      access: vm.locationAccessIssue,
+      city: vm.city,
+      day: vm.dayResult,
+      hijri: vm.hijriDate,
+      next: vm.nextPrayer,
+      nextDate: vm._nextPrayerDate,
+      current: vm._getCurrentPrayer(),
+    ));
 
 class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
   final LocationRepository _locationRepo;
@@ -173,9 +58,7 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
   bool _isResuming = false;
   bool _isDisposed = false;
   bool _isApplyingLocation = false;
-  Future<void> _operationTail = Future<void>.value();
-  final Map<String, Future<void>> _pendingRefreshes = {};
-  bool _explicitPending = false;
+  final _operations = PrayerOperationQueue();
   bool _storageReadFailed = false;
   PrayerCoordinates? _settingsRecoveryCoordinates;
 
@@ -191,7 +74,8 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
   }
 
-  Future<void> retryStorageRead() => _refresh('storageRecovery', () async {
+  Future<void> retryStorageRead() =>
+      _operations.refresh(PrayerRefresh.storageRecovery, () async {
         _isLoading = true;
         notifyListeners();
         final day = _dayResult;
@@ -203,49 +87,9 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
         }
       });
 
-  // Entry points acquire the boundary; internal steps do not reacquire it.
-  Future<T> _coordinate<T>(Future<T> Function() action) {
-    final result = _operationTail.then((_) => action());
-    _operationTail =
-        result.then<void>((_) {}, onError: (Object _, StackTrace __) {});
-    return result;
-  }
-
-  Future<void> _refresh(String key, Future<void> Function() action) {
-    if (_isDisposed) return Future<void>.value();
-    final pending = _pendingRefreshes[key];
-    if (pending != null) return pending;
-
-    final refresh = _coordinate(() async {
-      if (!_isDisposed) await action();
-    });
-    _pendingRefreshes[key] = refresh;
-    unawaited(refresh.then<void>(
-      (_) => _clearPendingRefresh(key, refresh),
-      onError: (Object _, StackTrace __) => _clearPendingRefresh(key, refresh),
-    ));
-    return refresh;
-  }
-
-  void _clearPendingRefresh(String key, Future<void> refresh) {
-    if (identical(_pendingRefreshes[key], refresh)) {
-      _pendingRefreshes.remove(key);
-    }
-  }
-
-  Future<T> _explicit<T>(Future<T> Function() action, T rejected) async {
-    if (_isDisposed || _explicitPending) return rejected;
-    _explicitPending = true;
-    try {
-      return await _coordinate(
-          () async => _isDisposed ? rejected : await action());
-    } finally {
-      _explicitPending = false;
-    }
-  }
-
-  Future<void> runSettingsUpdate(Future<void> Function() persist) =>
-      _coordinate(() async {
+  Future<void> runSettingsUpdate(Future<void> Function() persist,
+          {bool notificationsOnly = false}) =>
+      _operations.run(() async {
         if (_isDisposed) return;
         try {
           await persist();
@@ -267,7 +111,11 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
           rethrow;
         }
         if (_isDisposed) return;
-        await _synchronizeSettingsNow();
+        if (notificationsOnly) {
+          await _syncNotifications(propagateError: true);
+        } else {
+          await _synchronizeSettingsNow();
+        }
       });
 
   Future<void> _synchronizeSettingsNow() async {
@@ -362,7 +210,7 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
     if (current == null) return '';
     final zone = tz.getLocation(current.zoneId);
     final localDate = tz.TZDateTime(zone, date.year, date.month, date.day);
-    return HijriCalendar.fromDate(localDate).toFormat('dd MMMM yyyy');
+    return PrayerDisplay.hijriDate(localDate);
   }
 
   PrayerViewModel(
@@ -404,7 +252,7 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> detectCurrentLocation({bool requestPermission = true}) =>
       _fetchLocation(requestPermission: requestPermission);
 
-  Future<void> _initialize() => _coordinate(_initializeNow);
+  Future<void> _initialize() => _operations.run(_initializeNow);
 
   Future<void> _initializeNow() async {
     if (_isDisposed) return;
@@ -472,7 +320,7 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
 
   /// Shares lifecycle reconciliation with explicit permission recovery.
   Future<void> refreshAfterPermissionChange() =>
-      _refresh('resume', _refreshOnResumeNow);
+      _operations.refresh(PrayerRefresh.resume, _refreshOnResumeNow);
 
   Future<List<LocationData>> resolveManualLocationCandidates(
     String query,
@@ -487,7 +335,7 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
   Future<LocationApplicationResult> applyLocationCandidate(
     LocationData candidate,
   ) async =>
-      _explicit(() => _applyLocationCandidate(candidate),
+      _operations.submit(() => _applyLocationCandidate(candidate),
           LocationApplicationResult.rejected);
 
   Future<LocationImpactPreview> prepareLocationImpact(
@@ -515,7 +363,7 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<CalculationMethodApplyResult> applyCalculationMethodImpact(
           CalculationMethodImpactPreview preview) =>
-      _explicit(
+      _operations.submit(
           () => _applyCalculationMethodImpactNow(preview),
           const CalculationMethodApplyResult(
               CalculationMethodApplyStatus.rejected));
@@ -730,106 +578,23 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
       throw const CalculationMethodPreparationFailure('context_changed');
     }
 
-    final proposedPreferences = PrayerCalculationPreferences(
+    return _impactBuilder.method(
       methodOverride: methodOverride,
-      asrSchool: currentPreferences.asrSchool,
-      latitudeRuleOverride: currentPreferences.latitudeRuleOverride,
-      minuteOffsets: Map.unmodifiable(currentPreferences.minuteOffsets),
-    );
-    final prepared = _prepareCalculationForPreferences(
       current: current,
-      preferences: proposedPreferences,
-      now: now,
-    );
-    if (DateTime.utc(
-          prepared.calculatedDate.year,
-          prepared.calculatedDate.month,
-          prepared.calculatedDate.day,
-        ) !=
-        comparisonDate) {
-      throw const CalculationMethodPreparationFailure('date_changed');
-    }
-    final currentComparisonDay = _calculationEngine.calculatePartial(
-      coordinates: current.coordinates,
-      date: DateTime.utc(
-        comparisonDate.year,
-        comparisonDate.month,
-        comparisonDate.day,
-      ),
-      zoneId: current.zoneId,
-      profile: current.profile,
-    );
-    final timesUnchanged = PrayerEvent.values.every(
-      (event) =>
-          currentComparisonDay.timeFor(event) == prepared.day.timeFor(event),
-    );
-    final fingerprint = [
-      sequence,
-      activeContextFingerprint,
-      _settingsFingerprint(currentPreferences),
-      _settingsFingerprint(proposedPreferences),
-      _calculationDayFingerprint(currentComparisonDay),
-      _calculationDayFingerprint(prepared.day),
-      prepared.calculatedDate.toIso8601String(),
-    ].join('::');
-    return CalculationMethodImpactPreview._(
       currentPreferences: currentPreferences,
-      proposedPreferences: proposedPreferences,
-      currentDay: currentComparisonDay,
-      proposedDay: prepared.day,
-      currentLocation: _city,
+      now: now,
       comparisonDate: comparisonDate,
-      currentIsAutomatic: currentComparisonDay.profile.isAutomaticMethod,
-      proposedIsAutomatic: prepared.day.profile.isAutomaticMethod,
-      timesUnchanged: timesUnchanged,
-      fingerprint: fingerprint,
       activeContextFingerprint: activeContextFingerprint,
-      prepared: prepared,
     );
   }
 
-  _PreparedLocation _prepareCalculationForPreferences({
-    required PrayerDayResult current,
-    required PrayerCalculationPreferences preferences,
-    required DateTime now,
-  }) {
-    final zone = PrayerLocationZone.fromVerifiedId(current.zoneId);
-    final localNow = tz.TZDateTime.from(now, zone);
-    final timeline = PrayerEventTimeline.build(
-      coordinates: current.coordinates,
-      now: now,
-      zoneId: zone.name,
-      preferences: preferences,
-      engine: _calculationEngine,
-      futureDays: 1,
-    );
-    final date = DateTime(localNow.year, localNow.month, localNow.day);
-    final day = timeline.days[DateTime.utc(date.year, date.month, date.day)];
-    final expectedProfile = preferences.resolve(current.coordinates);
-    if (day == null ||
-        day.zoneId != current.zoneId ||
-        day.coordinates.latitude != current.coordinates.latitude ||
-        day.coordinates.longitude != current.coordinates.longitude ||
-        day.profile.method != expectedProfile.method ||
-        day.profile.asrSchool != preferences.asrSchool ||
-        day.profile.latitudeRule != expectedProfile.latitudeRule ||
-        day.profile.isAutomaticMethod != expectedProfile.isAutomaticMethod ||
-        day.profile.minuteOffsets.length !=
-            expectedProfile.minuteOffsets.length ||
-        expectedProfile.minuteOffsets.entries.any(
-          (entry) => day.profile.minuteOffsets[entry.key] != entry.value,
-        )) {
-      throw const PrayerCalculationFailure(
-        'prepared_calculation_does_not_match_preferences',
+  _PrayerImpactBuilder get _impactBuilder => _PrayerImpactBuilder(
+        engine: _calculationEngine,
+        city: _city,
+        sequence: _calculationSequence,
+        locationFingerprint:
+            '$_city|$_countryCode|$_zoneId|$_region|$_usingManualLocation',
       );
-    }
-    return _PreparedLocation(
-      timeline: timeline,
-      day: day,
-      calculatedDate: date,
-      preferences: preferences,
-    );
-  }
 
   DateTime _localCivilDate(String zoneId, DateTime instant) {
     final zone = PrayerLocationZone.fromVerifiedId(zoneId);
@@ -852,38 +617,13 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
         current.coordinates.longitude,
         current.coordinates.countryCode,
         current.zoneId,
-        _calculationDayFingerprint(current),
+        _PrayerImpactBuilder._calculationDayFingerprint(current),
         comparisonDate.toIso8601String(),
-      ].join('|');
-
-  String _settingsFingerprint(PrayerCalculationPreferences preferences) {
-    final offsets = preferences.minuteOffsets.entries.toList()
-      ..sort((a, b) => a.key.index.compareTo(b.key.index));
-    return [
-      preferences.methodOverride?.name,
-      preferences.asrSchool.name,
-      preferences.latitudeRuleOverride?.name,
-      for (final entry in offsets) '${entry.key.name}:${entry.value}',
-    ].join('|');
-  }
-
-  String _calculationDayFingerprint(PrayerDayResult day) => [
-        day.date.toIso8601String(),
-        day.zoneId,
-        day.coordinates.latitude,
-        day.coordinates.longitude,
-        day.coordinates.countryCode,
-        day.profile.method.name,
-        day.profile.asrSchool.name,
-        day.profile.latitudeRule.name,
-        day.profile.isAutomaticMethod,
-        for (final event in PrayerEvent.values)
-          '${event.name}:${day.timeFor(event)?.toUtc().microsecondsSinceEpoch ?? 'unavailable'}',
       ].join('|');
 
   Future<LocationImpactApplyResult> applyLocationImpact(
           LocationImpactPreview preview) =>
-      _explicit(() => _applyLocationImpactNow(preview),
+      _operations.submit(() => _applyLocationImpactNow(preview),
           const LocationImpactApplyResult(LocationImpactApplyStatus.rejected));
 
   Future<LocationImpactApplyResult> _applyLocationImpactNow(
@@ -1085,130 +825,16 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
     }
     // Confirmation reads this context inside the existing operation queue.
     // A location established since the first preview requires a fresh review.
-    final current = _dayResult;
-    final currentLocation = currentLocationData;
-    if (current == null) {
-      return LocationImpactPreview._(
-        candidate: candidate,
-        currentLocation: null,
-        currentDay: null,
-        proposedDay: prepared.day,
-        comparisonDate: prepared.day.date,
-        currentMethodName: null,
-        proposedMethodName: prepared.day.profile.methodName,
-        isAutomaticMethod: prepared.day.profile.isAutomaticMethod,
-        timezonesDiffer: false,
-        isDayBoundary: false,
-        fingerprint: _previewFingerprint(
-          candidate: candidate,
-          current: null,
-          proposed: prepared.day,
-          prepared: prepared,
-          comparisonDate: prepared.day.date,
-        ),
-        prepared: prepared,
-      );
-    }
-    if (currentLocation == null) {
-      throw const LocationCandidateFailure('current_location_unavailable');
-    }
-    final comparisonDate = DateTime.utc(
-      current.date.year,
-      current.date.month,
-      current.date.day,
-    );
-    final currentComparisonDay = _calculationEngine.calculatePartial(
-      coordinates: current.coordinates,
-      date: comparisonDate,
-      zoneId: current.zoneId,
-      profile: current.profile,
-    );
-    final proposedComparisonDay = _calculationEngine.calculatePartial(
-      coordinates: prepared.day.coordinates,
-      date: comparisonDate,
-      zoneId: prepared.day.zoneId,
-      profile: prepared.day.profile,
-    );
-    final fingerprint = _previewFingerprint(
+    return _impactBuilder.location(
       candidate: candidate,
-      current: currentComparisonDay,
-      proposed: proposedComparisonDay,
       prepared: prepared,
-      comparisonDate: comparisonDate,
+      current: _dayResult,
+      currentLocation: currentLocationData,
     );
-    return LocationImpactPreview._(
-      candidate: candidate,
-      currentLocation: currentLocation,
-      currentDay: currentComparisonDay,
-      proposedDay: proposedComparisonDay,
-      comparisonDate: comparisonDate,
-      currentMethodName: current.profile.methodName,
-      proposedMethodName: prepared.day.profile.methodName,
-      isAutomaticMethod: prepared.day.profile.isAutomaticMethod,
-      timezonesDiffer: current.zoneId != prepared.day.zoneId,
-      isDayBoundary: current.date.year != prepared.day.date.year ||
-          current.date.month != prepared.day.date.month ||
-          current.date.day != prepared.day.date.day,
-      fingerprint: fingerprint,
-      prepared: prepared,
-    );
-  }
-
-  String _previewFingerprint({
-    required LocationData candidate,
-    required PrayerDayResult? current,
-    required PrayerDayResult proposed,
-    required _PreparedLocation prepared,
-    required DateTime comparisonDate,
-  }) {
-    String dayFingerprint(PrayerDayResult day) => [
-          day.date.toIso8601String(),
-          day.zoneId,
-          day.coordinates.latitude,
-          day.coordinates.longitude,
-          day.profile.method.name,
-          day.profile.asrSchool.name,
-          day.profile.latitudeRule.name,
-          day.profile.isAutomaticMethod,
-          for (final event in PrayerEvent.values)
-            '${event.name}:${day.timeFor(event)?.toUtc().microsecondsSinceEpoch ?? 'unavailable'}',
-        ].join('|');
-    final pref = prepared.preferences;
-    return [
-      _calculationSequence,
-      comparisonDate.toIso8601String(),
-      '$_city|$_countryCode|$_zoneId|$_region|$_usingManualLocation',
-      '${candidate.latitude}|${candidate.longitude}|${candidate.city}|${candidate.region}|${candidate.countryCode}|${candidate.zoneId}|${candidate.isManual}',
-      'preferences:${pref.methodOverride?.name}|${pref.asrSchool.name}|${pref.latitudeRuleOverride?.name}|${pref.minuteOffsets.entries.map((e) => '${e.key.name}=${e.value}').toList()}',
-      'preparedDate:${prepared.day.date.toIso8601String()}',
-      current == null ? 'first-location' : dayFingerprint(current),
-      dayFingerprint(proposed),
-    ].join('::');
   }
 
   Future<_PreparedLocation> _prepareLocation(LocationData candidate) async {
-    if (!candidate.latitude.isFinite ||
-        !candidate.longitude.isFinite ||
-        candidate.latitude < -90 ||
-        candidate.latitude > 90 ||
-        candidate.longitude < -180 ||
-        candidate.longitude > 180 ||
-        candidate.city.trim().isEmpty) {
-      throw const LocationCandidateFailure('invalid_candidate');
-    }
-    final zoneId = PrayerLocationZone.forCoordinates(
-      candidate.latitude,
-      candidate.longitude,
-    );
-    if (zoneId != candidate.zoneId) {
-      throw const LocationCandidateFailure('zone_mismatch');
-    }
-    final zone = PrayerLocationZone.fromVerifiedId(candidate.zoneId);
-    final coordinates = PrayerCoordinates(
-      candidate.latitude,
-      candidate.longitude,
-      countryCode: candidate.countryCode,
-    );
+    final zone = _PrayerImpactBuilder.validateLocation(candidate);
     late PrayerCalculationPreferences preferences;
     try {
       preferences = await _loadSettings();
@@ -1216,31 +842,12 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
       if (_isLoading) _publishStorageReadFailure();
       rethrow;
     }
-    final now = _now();
-    final localNow = tz.TZDateTime.from(now, zone);
-    final timeline = PrayerEventTimeline.build(
-      coordinates: coordinates,
-      now: now,
-      zoneId: zone.name,
+    return _PrayerImpactBuilder.prepareLocation(
+      candidate: candidate,
+      zone: zone,
       preferences: preferences,
+      now: _now(),
       engine: _calculationEngine,
-      futureDays: 1,
-    );
-    final calculatedDate =
-        DateTime(localNow.year, localNow.month, localNow.day);
-    final day = timeline
-        .days[DateTime.utc(localNow.year, localNow.month, localNow.day)];
-    if (day == null ||
-        day.zoneId != candidate.zoneId ||
-        day.coordinates.latitude != candidate.latitude ||
-        day.coordinates.longitude != candidate.longitude) {
-      throw StateError('Prepared prayer data does not match the candidate.');
-    }
-    return _PreparedLocation(
-      timeline: timeline,
-      day: day,
-      calculatedDate: calculatedDate,
-      preferences: preferences,
     );
   }
 
@@ -1248,7 +855,7 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
           {bool isBackgroundCheck = false,
           bool refreshEvenIfUnchanged = false,
           bool? requestPermission}) =>
-      _refresh('location', () async {
+      _operations.refresh(PrayerRefresh.location, () async {
         if (isBackgroundCheck && _usingManualLocation) return;
         await _fetchLocationNow(
             isBackgroundCheck: isBackgroundCheck,
@@ -1308,8 +915,7 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
         _isLoading = false;
         notifyListeners();
       } else if (!isBackgroundCheck) {
-        _locationAccessIssue =
-            e is LocationAccessFailure ? e.issue : null;
+        _locationAccessIssue = e is LocationAccessFailure ? e.issue : null;
         _errorMessage = switch (_locationAccessIssue) {
           LocationAccessIssue.permissionDenied =>
             'تم رفض الوصول إلى الموقع. يمكنك اختيار مدينة يدويًا أو المحاولة مرة أخرى.',
@@ -1335,7 +941,10 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
 
   Future<void> _calculateAndSchedule(double lat, double lon,
           {bool propagateSyncError = false}) =>
-      _refresh(propagateSyncError ? 'settingsRefresh' : 'date', () async {
+      _operations.refresh(
+          propagateSyncError
+              ? PrayerRefresh.settingsRefresh
+              : PrayerRefresh.date, () async {
         final active = _dayResult;
         if (!propagateSyncError &&
             active != null &&
@@ -1504,15 +1113,16 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
     _contextTimer = Timer.periodic(const Duration(minutes: 15), (_) {
       // Android reads device location only on launch, resume or user action;
       // periodic ticks recalculate from the saved location.
-      unawaited(_refresh(
-          'resume',
+      unawaited(_operations.refresh(
+          PrayerRefresh.resume,
           () => _refreshOnResumeNow(
               readDeviceLocation:
                   defaultTargetPlatform != TargetPlatform.android)));
     });
   }
 
-  Future<void> _refreshOnResume() => _refresh('resume', _refreshOnResumeNow);
+  Future<void> _refreshOnResume() =>
+      _operations.refresh(PrayerRefresh.resume, _refreshOnResumeNow);
 
   Future<void> _refreshOnResumeNow({bool readDeviceLocation = true}) async {
     if (_isResuming || _storageReadFailed) return;
@@ -1570,7 +1180,7 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
     if (_needsNotificationSync &&
         (_lastSyncAttempt == null ||
             now.difference(_lastSyncAttempt!) >= const Duration(minutes: 5))) {
-      unawaited(_refresh('notificationRetry', () async {
+      unawaited(_operations.refresh(PrayerRefresh.notificationRetry, () async {
         if (_needsNotificationSync) await _syncNotifications();
       }));
     }
@@ -1580,11 +1190,8 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
     final previousDate = next != null &&
         next.prayerDate.isBefore(
             DateTime.utc(localNow.year, localNow.month, localNow.day));
-    _nextPrayerName = next == null
-        ? 'لا وقت متاح'
-        : previousDate
-            ? '${_getPrayerName(next.event)} (من أمس)'
-            : _getPrayerName(next.event);
+    _nextPrayerName =
+        PrayerDisplay.nextName(next?.event, previousDate: previousDate);
     _timeUntilNextPrayer =
         next == null ? Duration.zero : next.when.difference(now);
 
@@ -1594,82 +1201,26 @@ class PrayerViewModel extends ChangeNotifier with WidgetsBindingObserver {
   void _updateHijriDate() {
     if (_dayResult == null) return;
     final zone = tz.getLocation(_dayResult!.zoneId);
-    final hijri = HijriCalendar.fromDate(tz.TZDateTime.from(_now(), zone));
-    _hijriDate = hijri.toFormat("dd MMMM yyyy");
+    _hijriDate = PrayerDisplay.hijriDate(tz.TZDateTime.from(_now(), zone));
     notifyListeners();
   }
 
-  String _getPrayerName(PrayerEvent prayer) {
-    switch (prayer) {
-      case PrayerEvent.fajr:
-        return 'الفجر';
-      case PrayerEvent.sunrise:
-        return 'الشروق';
-      case PrayerEvent.dhuhr:
-        return 'الظهر';
-      case PrayerEvent.asr:
-        return 'العصر';
-      case PrayerEvent.maghrib:
-        return 'المغرب';
-      case PrayerEvent.isha:
-        return 'العشاء';
-    }
-  }
+  String formatDuration(Duration duration) =>
+      PrayerDisplay.formatDuration(duration);
 
-  String formatDuration(Duration duration) {
-    if (duration.isNegative) return '00:00:00';
-    String two(int n) => n.toString().padLeft(2, '0');
-    return "${two(duration.inHours)}:${two(duration.inMinutes % 60)}:${two(duration.inSeconds % 60)}";
-  }
-
-  String formatTime(DateTime? time) {
-    if (time == null || _dayResult == null) return '--:--';
-    final zone = tz.getLocation(_dayResult!.zoneId);
-    return DateFormat.Hm().format(tz.TZDateTime.from(time, zone));
-  }
+  String formatTime(DateTime? time) =>
+      PrayerDisplay.formatTime(time, _dayResult?.zoneId);
 
   PrayerEvent? _getCurrentPrayer() {
     return _timeline?.currentAt(_now())?.event;
   }
 
-  Gradient getDynamicGradient() {
-    Color start;
-    final end = const Color(0xFF121212);
-    final current = _getCurrentPrayer();
-
-    switch (current) {
-      case PrayerEvent.fajr:
-        start = const Color(0xFF1a237e);
-        break;
-      case PrayerEvent.sunrise:
-        start = const Color(0xFF4a148c);
-        break;
-      case PrayerEvent.dhuhr:
-        start = const Color(0xFF01579b);
-        break;
-      case PrayerEvent.asr:
-        start = const Color(0xFFe65100);
-        break;
-      case PrayerEvent.maghrib:
-        start = const Color(0xFFb71c1c);
-        break;
-      case PrayerEvent.isha:
-      case null:
-        start = const Color(0xFF000000);
-        break;
-    }
-
-    return LinearGradient(
-      colors: [start.withValues(alpha: 0.5), end],
-      begin: Alignment.bottomCenter,
-      end: Alignment.topCenter,
-      stops: const [0.0, 0.7],
-    );
-  }
+  Gradient getDynamicGradient() => PrayerDisplay.gradient(_getCurrentPrayer());
 
   @override
   void dispose() {
     _isDisposed = true;
+    _operations.dispose();
     WidgetsBinding.instance.removeObserver(this);
     _timer?.cancel();
     _contextTimer?.cancel();

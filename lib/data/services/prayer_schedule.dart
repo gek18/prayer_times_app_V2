@@ -57,6 +57,43 @@ class PrayerNotification {
   static bool ownsId(int id) => id >= 0x40000000 && id <= 0x7fffffff;
 }
 
+/// The key participates in the persisted Android/iOS notification identity.
+class PrayerReminderRule {
+  const PrayerReminderRule({
+    required this.key,
+    required this.event,
+    required this.leadTime,
+    required this.title,
+    required this.body,
+    required this.soundId,
+  });
+
+  static const preFajr = PrayerReminderRule(
+    key: 'reminder',
+    event: PrayerEvent.fajr,
+    leadTime: Duration(minutes: 10),
+    title: 'تذكير قبل الفجر',
+    body: 'تبقى 10 دقائق على أذان الفجر.',
+    soundId: 'notification_pixabay_410276',
+  );
+
+  static const sunrise = PrayerReminderRule(
+    key: 'sunrise',
+    event: PrayerEvent.sunrise,
+    leadTime: Duration.zero,
+    title: 'حان وقت الشروق',
+    body: 'انتهى وقت صلاة الفجر.',
+    soundId: 'notification_pixabay_410276',
+  );
+
+  final String key;
+  final PrayerEvent event;
+  final Duration leadTime;
+  final String title;
+  final String body;
+  final String soundId;
+}
+
 class PrayerSchedule {
   static const int maxPendingAndroid = 48;
   // Thirty old and thirty new requests remain below iOS's 64-request cap.
@@ -72,6 +109,7 @@ class PrayerSchedule {
     String? zoneId,
     PrayerCalculationEngine engine = const AdhanPrayerCalculationEngine(),
     int maxPending = maxPendingAndroid,
+    List<PrayerReminderRule> additionalReminders = const [],
   }) {
     if (maxPending < 1 || maxPending > maxPendingAndroid) {
       throw ArgumentError.value(maxPending, 'maxPending');
@@ -85,26 +123,32 @@ class PrayerSchedule {
       engine: engine,
       futureDays: 8,
     );
+    final reminders = [
+      if (preFajrReminder) PrayerReminderRule.preFajr,
+      ...additionalReminders,
+    ];
     final candidates = <PrayerNotification>[];
     for (final event in timeline.events) {
-      if (event.event == PrayerEvent.sunrise) continue;
-      if (event.event == PrayerEvent.fajr && preFajrReminder) {
-        final reminderWhen = event.when.subtract(const Duration(minutes: 10));
-        if (reminderWhen.isAfter(now)) {
-          candidates.add(PrayerNotification(
-            id: _stableId(
-                '${event.id}|reminder|${reminderWhen.millisecondsSinceEpoch}|${zone.name}'),
-            when: reminderWhen,
-            zoneId: zone.name,
-            title: 'تذكير قبل الفجر',
-            body: 'تبقى 10 دقائق على أذان الفجر.',
-            soundId: 'notification_pixabay_410276',
-            isReminder: true,
-            eventIds: [event.id],
-          ));
-        }
+      for (final rule in reminders) {
+        if (event.event != rule.event) continue;
+        final reminderWhen = event.when.subtract(rule.leadTime);
+        if (!reminderWhen.isAfter(now)) continue;
+        candidates.add(PrayerNotification(
+          id: _stableId(
+              '${event.id}|${rule.key}|${reminderWhen.millisecondsSinceEpoch}|${zone.name}'),
+          when: reminderWhen,
+          zoneId: zone.name,
+          title: rule.title,
+          body: rule.body,
+          soundId: rule.soundId,
+          isReminder: true,
+          eventIds: [event.id],
+        ));
       }
-      if (!event.when.isAfter(now)) continue;
+      // Sunrise can trigger a reminder, never an adhan.
+      if (event.event == PrayerEvent.sunrise || !event.when.isAfter(now)) {
+        continue;
+      }
       final name = _prayerName(event.event);
       candidates.add(PrayerNotification(
         id: _stableId(

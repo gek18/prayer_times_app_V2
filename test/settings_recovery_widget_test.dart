@@ -1,6 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' show ImageByteFormat;
+import 'package:prayer_times_app/data/audio/adhan_preview.dart';
+import 'package:prayer_times_app/data/audio/audio_catalog.dart';
+import 'helpers/fake_adhan_preview.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -14,7 +18,6 @@ import 'package:prayer_times_app/data/repositories/prayer_calculation_settings_r
 import 'package:prayer_times_app/data/services/prayer_calculation.dart';
 import 'package:prayer_times_app/l10n/app_localizations.dart';
 import 'package:prayer_times_app/presentation/settings/app_settings_page.dart';
-import 'package:prayer_times_app/presentation/widgets/location_flow_widgets.dart';
 import 'package:prayer_times_app/presentation/widgets/solar_home_screen.dart';
 import 'package:prayer_times_app/presentation/viewmodels/prayer_viewmodel.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -55,6 +58,7 @@ class SettingsPermissions extends NotificationService {
 
 Future<void> openSettings(WidgetTester tester,
     {String language = 'en',
+    FakeAdhanPreview? player,
     bool dark = true,
     Size size = const Size(1000, 2400),
     AppSettingsPage page = const AppSettingsPage()}) async {
@@ -64,6 +68,7 @@ Future<void> openSettings(WidgetTester tester,
   addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(ProviderScope(
     overrides: [
+      adhanPreviewProvider.overrideWithValue(player ?? FakeAdhanPreview()),
       notificationServiceProvider.overrideWithValue(SettingsPermissions()),
       prayerCalculationSettingsRepositoryProvider.overrideWithValue(
         PrayerCalculationSettingsRepository(
@@ -114,6 +119,152 @@ Future<void> captureSettings(WidgetTester tester, String name) async {
 }
 
 void main() {
+  testWidgets('a single change merges into the latest stored calculation',
+      (tester) async {
+    final store = seededSettingsStore()..install();
+    await openSettings(tester);
+    const key = 'flutter.${PrayerCalculationSettingsRepository.key}';
+    await tapSettings(tester, 'settings-asr');
+    final latest = {
+      'methodOverride': 'muslimWorldLeague',
+      'minuteOffsets': {'fajr': 7},
+      'latitudeRuleOverride': 'seventhOfNight',
+      'futureField': true,
+    };
+    store.data[key] = jsonEncode(latest);
+    await tapSettings(tester, 'settings-choice-1');
+    await tapSettings(tester, 'settings-choice-save');
+    expect(jsonDecode(store.data[key] as String),
+        {...latest, 'asrSchool': 'hanafi'});
+    await chooseSettings(tester, 'settings-asr', 1);
+    expect(store.writes, [key]);
+  });
+
+  testWidgets('switch, background, back and cancel never commit previews',
+      (tester) async {
+    final store = seededSettingsStore()..install();
+    final player = FakeAdhanPreview();
+    await openSettings(tester, player: player);
+    await tapSettings(tester, 'settings-voice');
+    await tapSettings(tester, 'settings-choice-0');
+    await tapSettings(tester, 'settings-choice-1');
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    await tester.pump();
+    expect(player.events,
+        [AudioCatalog.madinahId, AudioCatalog.basrawiId, 'stop']);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    await tapSettings(tester, 'settings-choice-2');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(player.events.last, 'stop');
+    await tapSettings(tester, 'settings-voice');
+    await tapSettings(tester, 'settings-choice-3');
+    await tapSettings(tester, 'settings-choice-cancel');
+    expect(player.events.last, 'stop');
+    expect(store.writes, isEmpty);
+    expect(store.data['flutter.$kPrayerVoiceKey'], 'mishary.mp3');
+  });
+
+  testWidgets(
+      'voice commits alone and schedules once without changing the live day',
+      (tester) async {
+    final store = seededSettingsStore()..install();
+    final player = FakeAdhanPreview();
+    final alerts = CountingSettingsNotifications();
+    final vm = PrayerViewModel(ReadLocations(), alerts,
+        now: () => DateTime.utc(2026, 6, 1, 12));
+    await flushSettings(tester);
+    await openSettings(tester,
+        player: player, page: AppSettingsPage(viewModel: vm));
+    await chooseSettings(tester, 'settings-asr', 1);
+    await tapSettings(tester, 'settings-reminder');
+    expect(store.writes, [
+      'flutter.${PrayerCalculationSettingsRepository.key}',
+      'flutter.$kPreFajrReminderEnabled'
+    ]);
+    store.writes.clear();
+    final day = vm.dayResult;
+    final count = alerts.scheduledCoordinates.length;
+    await chooseSettings(tester, 'settings-voice', 1);
+    expect(player.events, [AudioCatalog.basrawiId, 'stop']);
+    expect(store.writes, ['flutter.$kPrayerVoiceKey']);
+    expect(store.data['flutter.$kPrayerVoiceKey'], AudioCatalog.basrawiId);
+    expect(store.data['flutter.$kPreFajrReminderEnabled'], isTrue);
+    expect(
+        find.text(settingsStrings(tester).settingsAsrHanafi), findsOneWidget);
+    expect(vm.dayResult, same(day));
+    expect(alerts.scheduledCoordinates.length, count + 1);
+    await tester.pumpWidget(const SizedBox());
+    vm.dispose();
+  });
+
+  for (final throws in [false, true]) {
+    testWidgets(
+        'voice save rejection throws=$throws keeps original and allows retry',
+        (tester) async {
+      final store = seededSettingsStore()..install();
+      var syncs = 0;
+      await openSettings(tester,
+          page: AppSettingsPage(onSettingsChanged: () async => syncs++));
+      final l = settingsStrings(tester);
+      store.failKey = 'flutter.$kPrayerVoiceKey';
+      store.throwWrite = throws;
+      await chooseSettings(tester, 'settings-voice', 1);
+      expect(find.text(l.settingsSaveFailed), findsOneWidget);
+      expect(store.data['flutter.$kPrayerVoiceKey'], 'mishary.mp3');
+      expect(syncs, 0);
+      store.failKey = null;
+      await tapSettings(tester, 'settings-choice-save');
+      expect(store.data['flutter.$kPrayerVoiceKey'], AudioCatalog.basrawiId);
+      expect(syncs, 1);
+    });
+  }
+
+  testWidgets('double save commits once and reports a failed alert refresh',
+      (tester) async {
+    final store = seededSettingsStore()..install();
+    final gate = Completer<void>();
+    store.writeGate = gate;
+    var syncs = 0;
+    await openSettings(tester,
+        page: AppSettingsPage(onSettingsChanged: () async {
+      syncs++;
+      throw StateError('schedule failed');
+    }));
+    final l = settingsStrings(tester);
+    await tapSettings(tester, 'settings-voice');
+    await tapSettings(tester, 'settings-choice-2');
+    final save = find.byKey(const ValueKey('settings-choice-save'));
+    await tester.tap(save);
+    await tester.tap(save);
+    await tester.pump();
+    expect(store.writes, ['flutter.$kPrayerVoiceKey']);
+    expect(syncs, 0);
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(syncs, 1);
+    expect(store.data['flutter.$kPrayerVoiceKey'], AudioCatalog.khawajId);
+    expect(find.text(l.settingsSavedNotificationWarning), findsNWidgets(2));
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.text(l.settingsSavedNotificationWarning), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-sync-retry')), findsOneWidget);
+    expect(find.text(l.audioKhawaj), findsOneWidget);
+  });
+
+  testWidgets('a failed preview can be cancelled without changing storage',
+      (tester) async {
+    final store = seededSettingsStore()..install();
+    await openSettings(tester, player: FakeAdhanPreview()..available = false);
+    final l = settingsStrings(tester);
+    await tapSettings(tester, 'settings-voice');
+    await tapSettings(tester, 'settings-choice-4');
+    expect(find.text(l.adhanPreviewFailed), findsOneWidget);
+    await tapSettings(tester, 'location-back');
+    expect(store.writes, isEmpty);
+  });
+
   for (final kind in ['settings', 'location', 'partial', 'disposed', 'first']) {
     testWidgets('6B4 coordinated recovery $kind retains verification gate',
         (tester) async {
@@ -150,29 +301,24 @@ void main() {
           expect(vm.storageReadFailed, isFalse);
           expect(
               tester
-                  .widget<LocationFlowAction>(
-                      find.byKey(const ValueKey('settings-save')))
-                  .onPressed,
+                  .widget<Switch>(
+                      find.byKey(const ValueKey('settings-reminder')))
+                  .onChanged,
               isNotNull);
           return;
         }
         if (kind == 'partial') {
           await chooseSettings(tester, 'settings-voice', 0);
+          await tapSettings(tester, 'settings-reminder');
           failSettings = true;
-          store.failKey = 'flutter.$kPreFajrReminderEnabled';
-          await tapSettings(tester, 'settings-save');
-          expect(find.text(l.settingsSavePartial), findsOneWidget);
-          expect(find.text(l.settingsPartialSyncWarning), findsOneWidget);
+          await chooseSettings(tester, 'settings-asr', 1);
+          expect(find.text(l.settingsSavedSyncWarning), findsWidgets);
         }
         final writes = store.writes.length;
         for (var i = 0; i < 2; i++) {
           expect(vm.storageReadFailed, isTrue);
-          expect(
-              tester
-                  .widget<LocationFlowAction>(
-                      find.byKey(const ValueKey('settings-save')))
-                  .onPressed,
-              isNull);
+          expect(find.byKey(const ValueKey('settings-storage-retry')),
+              findsOneWidget);
           await tapSettings(tester, 'settings-storage-retry');
           expect(store.writes.length, writes);
         }
@@ -183,9 +329,8 @@ void main() {
         expect(vm.storageReadFailed, isFalse);
         expect(
             tester
-                .widget<LocationFlowAction>(
-                    find.byKey(const ValueKey('settings-save')))
-                .onPressed,
+                .widget<Switch>(find.byKey(const ValueKey('settings-reminder')))
+                .onChanged,
             isNotNull);
         expect(store.writes.length, writes);
         if (kind == 'partial') {
@@ -213,15 +358,14 @@ void main() {
   setUp(() => GoogleFonts.config.allowRuntimeFetching = false);
   tearDown(() => SharedPreferences.setMockInitialValues({}));
 
-  testWidgets('D03 invalid voice type disables Save without unhandled errors',
+  testWidgets('D03 invalid voice type blocks changes without unhandled errors',
       (tester) async {
     final store = FaultSettingsStore()..data['flutter.$kPrayerVoiceKey'] = 42;
     store.install();
     await openSettings(tester);
     expect(tester.takeException(), isNull);
-    final save = tester.widget<LocationFlowAction>(
-        find.byKey(const ValueKey('settings-save')));
-    expect(save.onPressed, isNull);
+    expect(
+        find.byKey(const ValueKey('settings-storage-retry')), findsOneWidget);
     expect(store.writes, isEmpty);
   });
 
@@ -274,12 +418,8 @@ void main() {
         expect(find.text(l.settingsLoadFailed), findsOneWidget);
         expect(find.byType(CircularProgressIndicator), findsNothing);
         expect(find.byKey(const ValueKey('settings-voice')), findsNothing);
-        expect(
-            tester
-                .widget<LocationFlowAction>(
-                    find.byKey(const ValueKey('settings-save')))
-                .onPressed,
-            isNull);
+        expect(find.byKey(const ValueKey('settings-storage-retry')),
+            findsOneWidget);
         expect(store.writes, isEmpty);
         if (failure == 'acquisition') {
           await captureSettings(tester, 'settings-read-error-$language');
@@ -295,9 +435,8 @@ void main() {
         expect(find.text(l.audioMadinah), findsOneWidget);
         expect(
             tester
-                .widget<LocationFlowAction>(
-                    find.byKey(const ValueKey('settings-save')))
-                .onPressed,
+                .widget<Switch>(find.byKey(const ValueKey('settings-reminder')))
+                .onChanged,
             isNotNull);
         expect(store.writes, isEmpty);
         expect(tester.takeException(), isNull);
@@ -321,121 +460,105 @@ void main() {
   });
 
   for (final key in [
-    kPrayerVoiceKey,
     kPreFajrReminderEnabled,
+    kSunriseReminderEnabled,
     PrayerCalculationSettingsRepository.key
   ]) {
     for (final throws in [false, true]) {
       testWidgets(
-          'D04 UI $key rejection throws=$throws keeps draft, no success and retry succeeds',
+          'rejected direct update $key throws=$throws is isolated and retryable',
           (tester) async {
         final store = seededSettingsStore()..install();
-        var synchronized = 0;
+        var syncs = 0;
         await openSettings(tester,
-            page:
-                AppSettingsPage(onSettingsChanged: () async => synchronized++));
+            page: AppSettingsPage(onSettingsChanged: () async => syncs++));
         final l = settingsStrings(tester);
-        await chooseSettings(tester, 'settings-voice', 0);
-        await chooseSettings(tester, 'settings-asr', 1);
+        final asr = key == PrayerCalculationSettingsRepository.key;
+        final control = key == kPreFajrReminderEnabled
+            ? 'settings-reminder'
+            : 'settings-sunrise';
+        final previous = store.data['flutter.$key'];
         store.failKey = 'flutter.$key';
         store.throwWrite = throws;
-        await tapSettings(tester, 'settings-save');
-        expect(find.text(l.settingsSaved), findsNothing);
-        expect(
-            find.text(key == kPrayerVoiceKey
-                ? l.settingsSaveFailed
-                : l.settingsSavePartial),
-            findsOneWidget);
-        expect(find.text(l.settingsAsrHanafi), findsOneWidget);
-        expect(find.text(l.audioMadinah), findsOneWidget);
-        expect(synchronized, key == kPrayerVoiceKey ? 0 : 1);
-        if (key == PrayerCalculationSettingsRepository.key && !throws) {
-          await captureSettings(tester, 'settings-partial-save-en');
+        if (asr) {
+          await chooseSettings(tester, 'settings-asr', 1);
+        } else {
+          await tapSettings(tester, control);
         }
+        expect(find.text(l.settingsSaveFailed), findsWidgets);
+        expect(store.data['flutter.$key'], previous);
+        expect(syncs, 0);
+        expect(store.writes, ['flutter.$key']);
         store.failKey = null;
-        await tapSettings(tester, 'settings-storage-retry');
-        expect(find.text(l.settingsSaved), findsOneWidget);
-        expect((await PrayerCalculationSettingsRepository().load()).asrSchool,
-            AsrSchool.hanafi);
-        expect(tester.takeException(), isNull);
+        await tapSettings(tester, asr ? 'settings-choice-save' : control);
+        expect(syncs, 1);
+        expect(store.writes, ['flutter.$key', 'flutter.$key']);
+        expect(store.data['flutter.$key'], isNot(previous));
       });
     }
   }
-
-  testWidgets(
-      'D04 indeterminate verification keeps draft disabled until explicit read retry',
+  testWidgets('uncertain toggle blocks changes until verified read and resync',
       (tester) async {
     final store = seededSettingsStore()..install();
-    var synchronized = 0;
+    var syncs = 0;
     await openSettings(tester,
-        page: AppSettingsPage(onSettingsChanged: () async => synchronized++));
+        page: AppSettingsPage(onSettingsChanged: () async => syncs++));
     final l = settingsStrings(tester);
-    await chooseSettings(tester, 'settings-voice', 0);
-    await chooseSettings(tester, 'settings-asr', 1);
     store.failReadAfterWrite = true;
-    await tapSettings(tester, 'settings-save');
-    expect(find.text(l.settingsSaveIndeterminate), findsOneWidget);
-    expect(find.text(l.settingsSaved), findsNothing);
-    expect(synchronized, 0);
+    await tapSettings(tester, 'settings-reminder');
+    expect(find.text(l.settingsSaveIndeterminate), findsWidgets);
+    expect(syncs, 0);
     expect(
         tester
-            .widget<LocationFlowAction>(
-                find.byKey(const ValueKey('settings-save')))
-            .onPressed,
+            .widget<Switch>(find.byKey(const ValueKey('settings-sunrise')))
+            .onChanged,
         isNull);
     store.failReadAfterWrite = false;
-    // Prove verification preserves the draft, even if storage differs.
-    store.data['flutter.$kPrayerVoiceKey'] = 'naseer.mp3';
+    store.data['flutter.$kPrayerVoiceKey'] = AudioCatalog.basrawiId;
     await tapSettings(tester, 'settings-storage-retry');
-    expect(find.text(l.audioMadinah), findsOneWidget);
-    expect(find.text(l.settingsAsrHanafi), findsOneWidget);
-    expect(synchronized, 1);
-    await tapSettings(tester, 'settings-save');
-    expect(find.text(l.settingsSaved), findsOneWidget);
-    expect(synchronized, 2);
+    expect(find.text(l.audioBasrawi), findsOneWidget);
+    expect(
+        tester
+            .widget<Switch>(find.byKey(const ValueKey('settings-reminder')))
+            .value,
+        isTrue);
+    expect(syncs, 1);
+    expect(store.writes, ['flutter.$kPreFajrReminderEnabled']);
   });
-
-  testWidgets(
-      'D04 save preflight read failure writes nothing and keeps editable draft after recovery',
+  testWidgets('preflight failure performs no write and permits recovery',
       (tester) async {
     final store = seededSettingsStore()..install();
     await openSettings(tester);
-    final l = settingsStrings(tester);
-    await chooseSettings(tester, 'settings-voice', 0);
     store.failRead = true;
-    await tapSettings(tester, 'settings-save');
-    expect(find.text(l.settingsSaveNotStarted), findsOneWidget);
+    await tapSettings(tester, 'settings-sunrise');
+    expect(find.text(settingsStrings(tester).settingsSaveNotStarted),
+        findsWidgets);
     expect(store.writes, isEmpty);
     store.failRead = false;
     await tapSettings(tester, 'settings-storage-retry');
-    expect(find.text(l.audioMadinah), findsOneWidget);
+    expect(
+        tester
+            .widget<Switch>(find.byKey(const ValueKey('settings-reminder')))
+            .onChanged,
+        isNotNull);
     expect(store.writes, isEmpty);
   });
-
-  testWidgets(
-      'D04 repeated Save remains one write sequence and honors latest method',
-      (tester) async {
+  testWidgets('held toggle saves and synchronizes only once', (tester) async {
     final store = seededSettingsStore()..install();
-    await openSettings(tester);
-    final l = settingsStrings(tester);
-    await chooseSettings(tester, 'settings-asr', 1);
-    store.data['flutter.${PrayerCalculationSettingsRepository.key}'] =
-        '{"methodOverride":"karachi"}';
+    var syncs = 0;
+    await openSettings(tester,
+        page: AppSettingsPage(onSettingsChanged: () async => syncs++));
     final gate = Completer<void>();
     store.writeGate = gate;
-    final save = find.byKey(const ValueKey('settings-save'));
-    await tester.ensureVisible(save);
-    await tester.tap(save);
+    final toggle = find.byKey(const ValueKey('settings-reminder'));
+    await tester.tap(toggle);
     await tester.pump();
-    await tester.tap(save);
-    await flushSettings(tester);
-    expect(store.writes.length, 1);
+    expect(tester.widget<Switch>(toggle).onChanged, isNull);
+    await tester.tap(toggle);
     gate.complete();
     await tester.pumpAndSettle();
-    expect(store.writes.length, 3);
-    expect(find.text(l.settingsSaved), findsOneWidget);
-    expect((await PrayerCalculationSettingsRepository().load()).methodOverride,
-        PrayerMethod.karachi);
+    expect(syncs, 1);
+    expect(store.writes, ['flutter.$kPreFajrReminderEnabled']);
   });
 
   testWidgets(
@@ -451,12 +574,15 @@ void main() {
       final l = settingsStrings(tester);
       await chooseSettings(tester, 'settings-asr', 1);
       notifications.failSync = true;
-      await tapSettings(tester, 'settings-save');
+      await tapSettings(tester, 'settings-sunrise');
       expect(find.text(l.settingsSaved), findsNothing);
       expect(find.text(l.settingsSavedNotificationWarning), findsWidgets);
       expect(vm.notificationSyncPending, isTrue);
       expect(vm.dayResult!.profile.asrSchool, AsrSchool.hanafi);
-      expect(store.writes.length, 3);
+      notifications.failSync = false;
+      await tapSettings(tester, 'settings-sync-retry');
+      expect(vm.notificationSyncPending, isFalse);
+      expect(store.writes.length, 2);
     } finally {
       vm.dispose();
       await tester.pump(const Duration(milliseconds: 1));
@@ -475,55 +601,40 @@ void main() {
       await flushSettings(tester);
       await openSettings(tester, page: AppSettingsPage(viewModel: vm));
       final l = settingsStrings(tester);
-      await chooseSettings(tester, 'settings-asr', 1);
       final scheduled = notifications.scheduledCoordinates.length;
       engine.fail = true;
-      await tapSettings(tester, 'settings-save');
+      await chooseSettings(tester, 'settings-asr', 1);
       expect(find.text(l.settingsSaved), findsNothing);
       expect(find.text(l.settingsSavedSyncWarning), findsWidgets);
       expect((await PrayerCalculationSettingsRepository().load()).asrSchool,
           AsrSchool.hanafi);
-      expect(store.writes.length, 3);
+      expect(store.writes.length, 1);
       expect(vm.dayResult, isNull);
       expect(notifications.scheduledCoordinates.length, scheduled);
       engine.fail = false;
       ScaffoldMessenger.of(tester.element(find.byType(AppSettingsPage)))
           .removeCurrentSnackBar();
       await tester.pumpAndSettle();
-      await tapSettings(tester, 'settings-save');
+      await tapSettings(tester, 'settings-sync-retry');
       expect(vm.dayResult!.profile.asrSchool, AsrSchool.hanafi);
       expect(notifications.scheduledCoordinates.length, scheduled + 1);
-      expect(find.text(l.settingsSaved), findsOneWidget);
+      expect(store.writes.length, 1);
     } finally {
       vm.dispose();
       await tester.pump(const Duration(milliseconds: 1));
     }
   });
 
-  testWidgets(
-      'D04 partial persistence plus notification failure displays accurate warning',
+  testWidgets('rejected write after persistence rolls back just that switch',
       (tester) async {
     final store = seededSettingsStore()..install();
-    final notifications = CountingSettingsNotifications();
-    final vm = PrayerViewModel(ReadLocations(), notifications,
-        now: () => DateTime.utc(2026, 6, 1, 12));
-    try {
-      await flushSettings(tester);
-      await openSettings(tester, page: AppSettingsPage(viewModel: vm));
-      final l = settingsStrings(tester);
-      await chooseSettings(tester, 'settings-voice', 0);
-      store.failKey = 'flutter.$kPreFajrReminderEnabled';
-      notifications.failSync = true;
-      await tapSettings(tester, 'settings-save');
-      expect(find.text(l.settingsSavePartial), findsOneWidget);
-      expect(find.text(l.settingsPartialSyncWarning), findsOneWidget);
-      expect(find.text(l.settingsSavedNotificationWarning), findsNothing);
-      expect(find.text(l.settingsSaved), findsNothing);
-      expect(vm.notificationSyncPending, isTrue);
-    } finally {
-      vm.dispose();
-      await tester.pump(const Duration(milliseconds: 1));
-    }
+    await openSettings(tester);
+    final before = Map.of(store.data);
+    store.failKey = 'flutter.$kPreFajrReminderEnabled';
+    store.persistRejected = true;
+    await tapSettings(tester, 'settings-reminder');
+    expect(store.data, before);
+    expect(find.text(settingsStrings(tester).settingsSaveFailed), findsWidgets);
   });
 
   testWidgets(

@@ -34,6 +34,21 @@ class NotificationPermissionCoordinator {
   bool _launchEvaluated = false;
   ({bool handled, bool existingInstall})? _history;
 
+  // Settings must read the current value, not the pre-launch snapshot.
+  Future<bool> wasPermissionAttempted() async =>
+      _wasAttempted(await SharedPreferences.getInstance());
+
+  bool _wasAttempted(SharedPreferences preferences) =>
+      preferences.getBool(permissionAttemptedKey) ?? false;
+
+  Future<void> recordPermissionAttempt() async {
+    await _persistAttempt(await SharedPreferences.getInstance());
+  }
+
+  Future<void> _persistAttempt(SharedPreferences preferences) async {
+    await preferences.setBool(permissionAttemptedKey, true);
+  }
+
   /// Reads install history before first-launch setup saves a location, so a
   /// freshly saved location is not mistaken for an earlier install.
   Future<void> captureInstallHistory() async {
@@ -41,7 +56,7 @@ class NotificationPermissionCoordinator {
     try {
       final preferences = await SharedPreferences.getInstance();
       _history = (
-        handled: preferences.getBool(permissionAttemptedKey) ?? false,
+        handled: _wasAttempted(preferences),
         existingInstall:
             preferences.getKeys().any(_legacyInstallEvidenceKeys.contains),
       );
@@ -95,9 +110,7 @@ class NotificationPermissionCoordinator {
       try {
         preferences = await SharedPreferences.getInstance();
         final history = _history;
-        requestAlreadyHandled = history?.handled ??
-            preferences.getBool(permissionAttemptedKey) ??
-            false;
+        requestAlreadyHandled = history?.handled ?? _wasAttempted(preferences);
         hasExistingInstallEvidence = history?.existingInstall ??
             preferences.getKeys().any(_legacyInstallEvidenceKeys.contains);
       } catch (error) {
@@ -168,7 +181,7 @@ class NotificationPermissionCoordinator {
 
   Future<void> _markHandled(SharedPreferences? preferences) async {
     try {
-      await preferences?.setBool(permissionAttemptedKey, true);
+      if (preferences != null) await _persistAttempt(preferences);
     } catch (error) {
       developer
           .log('Could not persist notification permission history: $error');

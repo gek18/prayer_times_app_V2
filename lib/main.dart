@@ -4,6 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:hijri/hijri_calendar.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'data/audio/adhan_preview.dart';
+import 'native/adhan_preview_channel.dart';
 
 import 'package:timezone/timezone.dart' as tz;
 
@@ -60,7 +62,10 @@ Future<void> main() async {
   // The existing ProviderScope owns and disposes the restored controller.
   // Keep this widget stable across ScreenUtil rebuilds.
   final app = ProviderScope(
-    overrides: [appearanceControllerProvider.overrideWith((ref) => appearance)],
+    overrides: [
+      appearanceControllerProvider.overrideWith((ref) => appearance),
+      adhanPreviewProvider.overrideWithValue(const AdhanPreviewChannel()),
+    ],
     child: const PrayerApp(),
   );
   runApp(

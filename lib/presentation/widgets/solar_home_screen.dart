@@ -343,13 +343,16 @@ class _HomePrayerContent extends StatelessWidget {
     final nextEventIndex = PrayerEvent.values.indexOf(nextEvent);
     final threadProgress = (nextEventIndex + 1) / PrayerEvent.values.length;
 
-    final hero = SolarPrayerHero(
-      eventName: state.nextPrayerName,
-      eventTime: viewModel.formatTime(viewModel.nextPrayerTime),
-      countdown: viewModel.formatDuration(state.timeUntilNextPrayer),
-      isSunrise: state.nextPrayer == PrayerEvent.sunrise,
-      threadProgress: threadProgress,
-      opaqueFallback: opaqueHeroFallback,
+    final hero = ListenableBuilder(
+      listenable: state,
+      builder: (_, __) => SolarPrayerHero(
+        eventName: state.nextPrayerName,
+        eventTime: viewModel.formatTime(viewModel.nextPrayerTime),
+        countdown: viewModel.formatDuration(state.timeUntilNextPrayer),
+        isSunrise: state.nextPrayer == PrayerEvent.sunrise,
+        threadProgress: threadProgress,
+        opaqueFallback: opaqueHeroFallback,
+      ),
     );
     final timeline = SolarPrayerTimeline(
       entries: [
@@ -427,16 +430,16 @@ SolarPrayerEntry _entryForEvent(
     SolarPrayerStatus.unavailable => l10n.prayerStateUnavailable,
   };
   final accessibilityLabel = switch (event) {
-    PrayerEvent.sunrise => l10n.sunriseEntrySemantics(
-        name, viewModel.formatTime(instant), statusDescription),
+    PrayerEvent.sunrise =>
+      l10n.sunriseEntrySemantics(name, time, statusDescription),
     _ when day.isEstimated(event) => l10n.estimatedEntrySemantics(
         name,
-        viewModel.formatTime(instant),
+        time,
         statusDescription,
       ),
     _ => l10n.prayerEntrySemantics(
         name,
-        viewModel.formatTime(instant),
+        time,
         statusDescription,
       ),
   };

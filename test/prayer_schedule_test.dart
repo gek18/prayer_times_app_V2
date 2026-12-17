@@ -10,6 +10,69 @@ void main() {
   tz.setLocalLocation(tz.getLocation('Europe/Istanbul'));
   final coordinates = PrayerCoordinates(41.0082, 28.9784, countryCode: 'TR');
 
+  test('sunrise uses only the short sound and leaves nearby alerts intact', () {
+    final date = DateTime.utc(2026, 6, 1);
+    final sunrise = prayerTimesForDate(coordinates, date).sunrise;
+    List<PrayerNotification> plan(bool enabled, DateTime now) =>
+        PrayerSchedule.upcoming(
+          coordinates: coordinates,
+          now: now,
+          voice: AudioCatalog.basrawiId,
+          preFajrReminder: true,
+          additionalReminders: [if (enabled) PrayerReminderRule.sunrise],
+        );
+    final now = tz.TZDateTime(tz.local, 2026, 6, 1);
+    final before = plan(false, now);
+    final after = plan(true, now);
+    bool atSunrise(PrayerNotification n) =>
+        n.eventIds.single.startsWith('2026-06-01|sunrise|');
+    final alert = after.singleWhere(atSunrise);
+    expect(alert.when.isAtSameMomentAs(sunrise), isTrue);
+    expect(alert.isReminder, isTrue);
+    expect(alert.soundId, AudioCatalog.shortNotificationId);
+    expect(alert.title, 'حان وقت الشروق');
+    expect(before.any(atSunrise), isFalse);
+    expect(plan(true, sunrise).any(atSunrise), isFalse);
+    final unchanged =
+        after.where((n) => !n.eventIds.first.contains('|sunrise|'));
+    expect(unchanged.map((n) => (n.id, n.when, n.soundId)),
+        before.take(unchanged.length).map((n) => (n.id, n.when, n.soundId)));
+    expect(after, hasLength(PrayerSchedule.maxPendingAndroid));
+  });
+
+  test('an additional reminder preserves existing prayer IDs and Fajr opt-out',
+      () {
+    final now = DateTime.utc(2026, 6, 1);
+    const extra = PrayerReminderRule(
+      key: 'test-noon',
+      event: PrayerEvent.dhuhr,
+      leadTime: Duration(minutes: 15),
+      title: 'Noon',
+      body: 'Test',
+      soundId: AudioCatalog.shortNotificationId,
+    );
+    List<PrayerNotification> build(List<PrayerReminderRule> rules) =>
+        PrayerSchedule.upcoming(
+          coordinates: coordinates,
+          now: now,
+          voice: AudioCatalog.defaultAdhanId,
+          preFajrReminder: false,
+          additionalReminders: rules,
+        );
+    final original = build(const []);
+    final extended = build(const [extra]);
+    final reminders = extended.where((n) => n.isReminder);
+    expect(reminders, isNotEmpty);
+    expect(reminders.every((n) => n.title == 'Noon'), isTrue);
+    expect(reminders.first.when,
+        prayerTimesForDate(coordinates, now).dhuhr.subtract(extra.leadTime));
+    final prayers = extended.where((n) => !n.isReminder);
+    expect(prayers.map((n) => n.id),
+        original.take(prayers.length).map((n) => n.id));
+    expect(
+        extended.length, lessThanOrEqualTo(PrayerSchedule.maxPendingAndroid));
+  });
+
   test('uses each actual prayer date after daily prayers have passed', () {
     final now = DateTime(2026, 6, 1, 23);
     final tomorrow = DateTime(2026, 6, 2);

@@ -6,7 +6,7 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../services/prayer_calculation.dart';
 import '../services/prayer_sync_lock.dart';
 import '../services/notification_service.dart'
-    show kPrayerVoiceKey, kPreFajrReminderEnabled;
+    show kPrayerVoiceKey, kPreFajrReminderEnabled, kSunriseReminderEnabled;
 import '../audio/audio_catalog.dart';
 
 enum SettingsPersistenceOutcome {
@@ -23,10 +23,12 @@ final prayerCalculationSettingsRepositoryProvider =
 );
 
 class StoredAppSettings {
-  const StoredAppSettings(this.voice, this.preFajrReminder, this.calculation);
+  const StoredAppSettings(this.voice, this.preFajrReminder, this.calculation,
+      {this.sunriseReminder = true});
 
   final String voice;
   final bool preFajrReminder;
+  final bool sunriseReminder;
   final PrayerCalculationPreferences calculation;
 }
 
@@ -56,30 +58,126 @@ class PrayerCalculationSettingsRepository {
         prefs.getString(kPrayerVoiceKey) ?? AudioCatalog.defaultAdhanId,
         prefs.getBool(kPreFajrReminderEnabled) ?? true,
         loadFrom(prefs),
+        sunriseReminder: prefs.getBool(kSunriseReminderEnabled) ?? true,
       );
 
   Map<String, Object?> _storedValues(SharedPreferences prefs) => {
         kPrayerVoiceKey: prefs.get(kPrayerVoiceKey),
         kPreFajrReminderEnabled: prefs.get(kPreFajrReminderEnabled),
+        kSunriseReminderEnabled: prefs.get(kSunriseReminderEnabled),
         key: prefs.get(key),
       };
+
+  Future<void> saveAdhan(String id) {
+    if (AudioCatalog.adhanById(id) == null) throw ArgumentError.value(id, 'id');
+    return _writeOne(kPrayerVoiceKey, (_) => id);
+  }
+
+  Future<void> savePreFajr(bool enabled) =>
+      _writeOne(kPreFajrReminderEnabled, (_) => enabled);
+
+  Future<void> saveSunrise(bool enabled) =>
+      _writeOne(kSunriseReminderEnabled, (_) => enabled);
+
+  Future<void> saveAsr(AsrSchool school) =>
+      _patchCalculation('asrSchool', school.name);
+
+  Future<void> saveLatitude(LatitudeRule? rule) =>
+      _patchCalculation('latitudeRuleOverride', rule?.name);
+
+  Future<void> saveOffsets(Map<PrayerEvent, int> offsets) {
+    if (offsets.values.any((value) => value.abs() > 180)) {
+      throw ArgumentError.value(offsets, 'offsets');
+    }
+    return _patchCalculation('minuteOffsets',
+        {for (final entry in offsets.entries) entry.key.name: entry.value});
+  }
+
+  // Merge into the latest stored JSON under the same lock as background sync.
+  // Preserve the method, unrelated fields and keys from newer versions.
+  Future<void> _patchCalculation(String field, Object? value) =>
+      _writeOne(key, (previous) {
+        final json = previous == null
+            ? <String, dynamic>{}
+            : jsonDecode(previous as String) as Map<String, dynamic>;
+        json[field] = value;
+        return jsonEncode(json);
+      });
+
+  Future<void> _writeOne(String field, Object Function(Object?) update) =>
+      _syncLock.withLock(() async {
+        late SharedPreferences prefs;
+        late Object? previous;
+        late Object next;
+        try {
+          prefs = await SharedPreferences.getInstance();
+          await prefs.reload();
+          previous = prefs.get(field);
+          next = update(previous);
+          if (previous != null && previous.runtimeType != next.runtimeType) {
+            throw StateError('Unexpected stored preference type');
+          }
+        } catch (_) {
+          throw const SettingsPersistenceFailure(
+              SettingsPersistenceOutcome.notStarted);
+        }
+        if (previous == next) return;
+        Future<bool> write(Object? value) {
+          if (value == null) return prefs.remove(field);
+          if (value is bool) return prefs.setBool(field, value);
+          return prefs.setString(field, value as String);
+        }
+
+        var accepted = false;
+        try {
+          accepted = await write(next);
+        } catch (_) {
+          // The platform can reject a write after storage has changed.
+        }
+        try {
+          await prefs.reload();
+          final observed = prefs.get(field);
+          if (accepted && observed == next) return;
+          if (observed == next) {
+            try {
+              await write(previous);
+            } catch (_) {
+              // Only the verified read below establishes rollback.
+            }
+            await prefs.reload();
+          }
+          if (prefs.get(field) == previous) {
+            throw const SettingsPersistenceFailure(
+                SettingsPersistenceOutcome.failed);
+          }
+        } on SettingsPersistenceFailure {
+          rethrow;
+        } catch (_) {
+          // An unreadable result is not evidence of a successful rollback.
+        }
+        throw const SettingsPersistenceFailure(
+            SettingsPersistenceOutcome.indeterminate);
+      });
 
   /// Called inside the view model's settings boundary. This is a sequence of
   /// writes, not a transaction. A rejected response never counts as success,
   /// even if a later platform read observes the intended value.
   Future<void> saveAppSettings({
-    required String voice,
+    String? voice,
+    bool? sunriseReminder,
     required bool preFajrReminder,
     required PrayerCalculationPreferences calculation,
   }) =>
       _syncLock.withLock(() => _saveAppSettingsLocked(
             voice: voice,
+            sunriseReminder: sunriseReminder,
             preFajrReminder: preFajrReminder,
             calculation: calculation,
           ));
 
   Future<void> _saveAppSettingsLocked({
-    required String voice,
+    required String? voice,
+    required bool? sunriseReminder,
     required bool preFajrReminder,
     required PrayerCalculationPreferences calculation,
   }) async {
@@ -92,8 +190,11 @@ class PrayerCalculationSettingsRepository {
       final current = _appSettingsFrom(prefs);
       before = _storedValues(prefs);
       intended = {
-        kPrayerVoiceKey: voice,
+        if (voice != null) kPrayerVoiceKey: voice,
         kPreFajrReminderEnabled: preFajrReminder,
+        if (sunriseReminder != null &&
+            sunriseReminder != current.sunriseReminder)
+          kSunriseReminderEnabled: sunriseReminder,
         key: _encode(PrayerCalculationPreferences(
           methodOverride: current.calculation.methodOverride,
           asrSchool: calculation.asrSchool,

@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:io' show Platform;
+import 'package:prayer_times_app/data/audio/adhan_preview.dart';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart' show kDebugMode, mapEquals;
 import 'settings_widgets.dart';
 import 'appearance_settings.dart';
 import 'package:prayer_times_app/presentation/widgets/location_flow_widgets.dart';
@@ -24,7 +26,6 @@ import 'package:prayer_times_app/presentation/settings/audio_credits_page.dart';
 import 'package:prayer_times_app/data/audio/audio_catalog.dart';
 import 'package:prayer_times_app/data/audio/audio_preference_migration.dart';
 import 'package:url_launcher/url_launcher.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'dart:developer' as developer;
 
 class AppSettingsPage extends ConsumerStatefulWidget {
@@ -43,26 +44,17 @@ class AppSettingsPage extends ConsumerStatefulWidget {
 
 class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
     with WidgetsBindingObserver {
-  final List<String> muezzins = [
-    AudioCatalog.madinahId,
-    AudioCatalog.basrawiId,
-    AudioCatalog.khawajId,
-    AudioCatalog.abdulazizRaisId,
-    AudioCatalog.abdullahRaisId,
-  ];
+  static const muezzins = AudioCatalog.entries;
 
   AppLocalizations get _l10n => AppLocalizations.of(context);
 
   List<String> get muezzinNames => [
-        _l10n.audioMadinah,
-        _l10n.audioBasrawi,
-        _l10n.audioKhawaj,
-        _l10n.audioAbdulazizRais,
-        _l10n.audioAbdullahRais,
+        for (final entry in muezzins) entry.displayName(_l10n),
       ];
 
   String _selectedMuezzin = AudioCatalog.defaultAdhanId;
   bool _preFajrReminder = true;
+  bool _sunriseReminder = true;
 
   bool _notificationsEnabled = true;
   bool _exactAlarmsAllowed = true;
@@ -77,27 +69,20 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
   bool _hasLoaded = false;
   SettingsPersistenceOutcome? _saveFailure;
   bool _synchronizationWarning = false;
-  bool _confirmedSave = true;
   bool _prayerRefreshFailed = false;
+  bool _retryNotificationsOnly = false;
 
-  String get _synchronizationMessage => !_confirmedSave
-      ? _l10n.settingsPartialSyncWarning
-      : _prayerRefreshFailed
-          ? _l10n.settingsSavedSyncWarning
-          : _l10n.settingsSavedNotificationWarning;
+  String get _synchronizationMessage => _prayerRefreshFailed
+      ? _l10n.settingsSavedSyncWarning
+      : _l10n.settingsSavedNotificationWarning;
   PrayerMethod? _methodOverride;
   AsrSchool _asrSchool = AsrSchool.standard;
   LatitudeRule? _latitudeRuleOverride;
-  final _offsets = <PrayerEvent, TextEditingController>{
-    for (final event in PrayerEvent.values) event: TextEditingController(),
-  };
+  Map<PrayerEvent, int> _offsets = const {};
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    for (final controller in _offsets.values) {
-      controller.dispose();
-    }
     widget.viewModel?.removeListener(_appliedStateChanged);
     super.dispose();
   }
@@ -183,12 +168,11 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
 
   Future<void> _loadNotificationPermissionHistory() async {
     try {
-      final preferences = await SharedPreferences.getInstance();
+      final attempted = await ref
+          .read(notificationPermissionCoordinatorProvider)
+          .wasPermissionAttempted();
       if (!mounted) return;
-      setState(() => _notificationPermissionAttempted = preferences.getBool(
-            NotificationPermissionCoordinator.permissionAttemptedKey,
-          ) ??
-          false);
+      setState(() => _notificationPermissionAttempted = attempted);
     } catch (error) {
       developer.log('Notification permission history unavailable: $error');
     }
@@ -198,9 +182,9 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
     if (_notificationActionPending) return;
     setState(() => _notificationActionPending = true);
     try {
-      await ref
-          .read(notificationPermissionCoordinatorProvider)
-          .waitUntilLaunchRequestSettles();
+      final permissions = ref.read(notificationPermissionCoordinatorProvider);
+      await permissions.waitUntilLaunchRequestSettles();
+      if (!mounted) return;
       await _loadNotificationPermissionHistory();
       if (!mounted) return;
       final service = ref.read(notificationServiceProvider);
@@ -215,11 +199,7 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
           .read(nativeDialogCoordinatorProvider)
           .run(service.requestPermissions);
       final enabled = await service.areNotificationsEnabled();
-      final preferences = await SharedPreferences.getInstance();
-      await preferences.setBool(
-        NotificationPermissionCoordinator.permissionAttemptedKey,
-        true,
-      );
+      await permissions.recordPermissionAttempt();
       if (!mounted) return;
       setState(() => _notificationPermissionAttempted = true);
       await _checkPermissions(showPrompt: false);
@@ -303,18 +283,13 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
       }
       if (!mounted) return;
       setState(() {
-        // A verification retry must not overwrite an existing unsaved draft.
-        if (!_hasLoaded) {
-          _selectedMuezzin =
-              AudioPreferenceMigration.migrateSelection(stored.voice);
-          _preFajrReminder = stored.preFajrReminder;
-          _asrSchool = stored.calculation.asrSchool;
-          _latitudeRuleOverride = stored.calculation.latitudeRuleOverride;
-          for (final event in PrayerEvent.values) {
-            _offsets[event]!.text =
-                stored.calculation.minuteOffsets[event]?.toString() ?? '';
-          }
-        }
+        _selectedMuezzin =
+            AudioPreferenceMigration.migrateSelection(stored.voice);
+        _preFajrReminder = stored.preFajrReminder;
+        _sunriseReminder = stored.sunriseReminder;
+        _asrSchool = stored.calculation.asrSchool;
+        _latitudeRuleOverride = stored.calculation.latitudeRuleOverride;
+        _offsets = stored.calculation.minuteOffsets;
         _methodOverride = stored.calculation.methodOverride;
         _hasLoaded = true;
         _loadError = false;
@@ -329,110 +304,85 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
     }
   }
 
-  Future<void> _saveSettings() async {
-    if (_isSaving || _loading || _loadError || !_hasLoaded) return;
-    final offsets = <PrayerEvent, int>{};
-    for (final event in PrayerEvent.values) {
-      final text = _offsets[event]!.text.trim();
-      if (text.isEmpty) continue;
-      final value = int.tryParse(text);
-      if (value == null || value.abs() > 180) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(_l10n.settingsOffsetValidation)),
-        );
-        return;
-      }
-      offsets[event] = value;
+  Future<bool> _commit(
+    Future<void> Function(PrayerCalculationSettingsRepository) write,
+    VoidCallback publish, {
+    bool notificationsOnly = false,
+  }) async {
+    if (_loadError && !_loading && !_isSaving) await _loadSettings();
+    if (!mounted || _isSaving || _loading || _loadError || !_hasLoaded) {
+      return false;
     }
-    setState(() {
-      _isSaving = true;
-      _saveFailure = null;
-      _synchronizationWarning = false;
-      _confirmedSave = false;
-      _prayerRefreshFailed = false;
-    });
+    final repository = ref.read(prayerCalculationSettingsRepositoryProvider);
+    final vm = widget.viewModel;
+    final changed = widget.onSettingsChanged;
+    var persisted = false;
+    setState(() => _isSaving = true);
+    Future<void> persist() async {
+      await write(repository);
+      persisted = true;
+      if (mounted) setState(publish);
+    }
+
     try {
-      var persisted = false;
-      Future<void> persist() async {
-        if (Platform.isAndroid || Platform.isIOS) {
-          await ref.read(notificationServiceProvider).prepareAudioCatalog();
-        }
-        await ref
-            .read(prayerCalculationSettingsRepositoryProvider)
-            .saveAppSettings(
-              voice: _selectedMuezzin,
-              preFajrReminder: _preFajrReminder,
-              calculation: PrayerCalculationPreferences(
-                asrSchool: _asrSchool,
-                latitudeRuleOverride: _latitudeRuleOverride,
-                minuteOffsets: offsets,
-              ),
-            );
-
-        persisted = true;
-        _confirmedSave = true;
+      if (vm != null) {
+        await vm.runSettingsUpdate(persist,
+            notificationsOnly: notificationsOnly);
+      } else {
+        await persist();
+        await changed?.call();
       }
-
-      try {
-        final viewModel = widget.viewModel;
-        if (viewModel != null) {
-          await viewModel.runSettingsUpdate(persist);
-        } else {
-          await persist();
-          await widget.onSettingsChanged?.call();
-        }
-      } catch (error) {
-        if (error is SettingsPersistenceFailure && !persisted) {
-          var syncFailed = error.synchronizationFailed;
-          if (widget.viewModel == null &&
-              error.outcome == SettingsPersistenceOutcome.partial) {
-            try {
-              await widget.onSettingsChanged?.call();
-            } catch (_) {
-              syncFailed = true;
-            }
-          }
-          if (!mounted) return;
-          setState(() {
-            _saveFailure = error.outcome;
-            _loadError = widget.viewModel?.storageReadFailed == true ||
-                error.outcome == SettingsPersistenceOutcome.indeterminate ||
-                error.outcome == SettingsPersistenceOutcome.notStarted;
-            _synchronizationWarning = syncFailed;
-          });
-          return;
-        }
-        if (!persisted) {
-          if (mounted) {
-            setState(() {
-              _saveFailure = SettingsPersistenceOutcome.indeterminate;
-              _loadError = true;
-            });
-          }
-          return;
-        }
-        developer.log('Failed to refresh notifications after settings: $error');
-        if (!mounted) return;
+      if (mounted && (!notificationsOnly || !_prayerRefreshFailed)) {
+        setState(() {
+          _synchronizationWarning = false;
+          _prayerRefreshFailed = false;
+        });
+      }
+    } catch (error) {
+      if (!mounted) return persisted;
+      if (persisted) {
         setState(() {
           _synchronizationWarning = true;
-          _loadError = widget.viewModel?.storageReadFailed == true;
-          _prayerRefreshFailed = error is PrayerCalculationFailure ||
-              _loadError ||
-              (widget.viewModel != null && widget.viewModel!.dayResult == null);
+          _retryNotificationsOnly = notificationsOnly;
+          _loadError = vm?.storageReadFailed == true;
+          _prayerRefreshFailed = !notificationsOnly &&
+              (error is PrayerCalculationFailure ||
+                  _loadError ||
+                  (vm != null && vm.dayResult == null));
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(_synchronizationMessage)),
-        );
-        return;
+        _message(_synchronizationMessage);
+      } else {
+        final failure = error is SettingsPersistenceFailure
+            ? error.outcome
+            : SettingsPersistenceOutcome.notStarted;
+        if (failure != SettingsPersistenceOutcome.failed) {
+          setState(() {
+            _saveFailure = failure;
+            _loadError = true;
+          });
+        }
+        _message(switch (failure) {
+          SettingsPersistenceOutcome.failed => _l10n.settingsSaveFailed,
+          SettingsPersistenceOutcome.indeterminate =>
+            _l10n.settingsSaveIndeterminate,
+          _ => _l10n.settingsSaveNotStarted,
+        });
       }
-
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(_l10n.settingsSaved)),
-      );
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
+    return persisted;
+  }
+
+  void _message(String message) {
+    ScaffoldMessenger.of(context)
+      ..removeCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _retrySync() async {
+    await _commit((_) async {}, () {},
+        notificationsOnly: _retryNotificationsOnly);
   }
 
   Future<void> _openCalculationMethodSelection() async {
@@ -518,13 +468,55 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
     }
   }
 
+  Future<void> _chooseAdhan(int selected) async {
+    final player = ref.read(adhanPreviewProvider);
+    final labels = muezzinNames;
+    final l = _l10n;
+    var generation = 0;
+    void stop() {
+      generation++;
+      unawaited(player.stop());
+    }
+
+    await Navigator.of(context).push<int>(MaterialPageRoute<int>(
+      builder: (page) => SettingsChoicePage(
+        title: l.settingsAdhanVoice,
+        options: labels,
+        selectedIndex: selected,
+        saveLabel: l.settingsSave,
+        cancelLabel: l.locationCancel,
+        onPreview: (index) async {
+          final request = ++generation;
+          final played = await player.play(muezzins[index]);
+          if (!played && request == generation && page.mounted) {
+            ScaffoldMessenger.of(page).showSnackBar(
+              SnackBar(content: Text(l.adhanPreviewFailed)),
+            );
+          }
+        },
+        stopPreview: stop,
+        onConfirm: (index) => _saveAdhan(muezzins[index].id),
+      ),
+    ));
+  }
+
+  Future<bool> _saveAdhan(String id) {
+    final service = ref.read(notificationServiceProvider);
+    return _commit((repository) async {
+      if (Platform.isAndroid || Platform.isIOS) {
+        await service.prepareAudioCatalog();
+      }
+      await repository.saveAdhan(id);
+    }, () => _selectedMuezzin = id, notificationsOnly: true);
+  }
+
   Future<void> _choose(
     String title,
     List<String> labels,
     int selected,
-    void Function(int) apply,
+    Future<bool> Function(int) save,
   ) async {
-    final choice = await Navigator.of(context).push<int>(
+    await Navigator.of(context).push<int>(
       MaterialPageRoute<int>(
         builder: (_) => SettingsChoicePage(
           title: title,
@@ -532,16 +524,22 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
           selectedIndex: selected,
           saveLabel: _l10n.settingsSave,
           cancelLabel: _l10n.locationCancel,
+          onConfirm: (index) =>
+              index == selected ? Future.value(true) : save(index),
         ),
       ),
     );
-    if (mounted && choice != null) setState(() => apply(choice));
   }
 
   Future<void> _openOffsets() async {
     await Navigator.of(context).push<void>(MaterialPageRoute<void>(
-        builder: (_) => SettingsOffsetsPage(controllers: _offsets)));
-    if (mounted) setState(() {});
+        builder: (_) => SettingsOffsetsPage(
+              initial: _offsets,
+              onSave: (values) => mapEquals(values, _offsets)
+                  ? Future.value(true)
+                  : _commit((repo) => repo.saveOffsets(values),
+                      () => _offsets = values),
+            )));
   }
 
   @override
@@ -569,9 +567,9 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
       l.settingsTwilightAngle
     ];
     final latitudeValues = <LatitudeRule?>[null, ...LatitudeRule.values];
-    final voiceIndex = muezzins.indexOf(_selectedMuezzin);
-    final offsetsCount =
-        _offsets.values.where((c) => c.text.trim().isNotEmpty).length;
+    final voiceIndex =
+        muezzins.indexWhere((entry) => entry.id == _selectedMuezzin);
+    final offsetsCount = _offsets.length;
     return SettingsScaffold(title: l.settingsTitle, children: [
       const AppearanceSettings(),
       SizedBox(height: t.space6),
@@ -594,18 +592,21 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
           label: l.storageRetry,
           semanticsLabel: l.storageRetry,
           icon: Icons.refresh,
-          onPressed: _loading || _isSaving
-              ? null
-              : _loadError
-                  ? _loadSettings
-                  : _saveSettings,
+          onPressed: _loading || _isSaving ? null : _loadSettings,
         ),
       ],
-      if (_synchronizationWarning && vm?.notificationSyncPending != true)
-        LocationFlowMessage(
-          message: _synchronizationMessage,
-          isWarning: true,
+      if (_synchronizationWarning && !_loadError) ...[
+        if (vm?.notificationSyncPending != true)
+          LocationFlowMessage(
+              message: _synchronizationMessage, isWarning: true),
+        LocationFlowAction(
+          key: const ValueKey('settings-sync-retry'),
+          label: l.storageRetry,
+          semanticsLabel: l.storageRetry,
+          icon: Icons.refresh,
+          onPressed: busy ? null : _retrySync,
         ),
+      ],
       if (_hasLoaded) ...[
         SettingsGroup(title: l.settingsLocationCalculation, children: [
           SettingsRow(
@@ -628,8 +629,13 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
               icon: Icons.wb_sunny_outlined,
               onTap: busy
                   ? null
-                  : () => _choose(l.settingsAsr, asrLabels, _asrSchool.index,
-                      (i) => _asrSchool = AsrSchool.values[i])),
+                  : () => _choose(
+                      l.settingsAsr,
+                      asrLabels,
+                      _asrSchool.index,
+                      (i) => _commit(
+                          (repo) => repo.saveAsr(AsrSchool.values[i]),
+                          () => _asrSchool = AsrSchool.values[i]))),
           SettingsRow(
               key: const ValueKey('settings-latitude'),
               title: l.settingsHighLatitude,
@@ -642,7 +648,9 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
                       l.settingsHighLatitude,
                       latitudeLabels,
                       latitudeValues.indexOf(_latitudeRuleOverride),
-                      (i) => _latitudeRuleOverride = latitudeValues[i])),
+                      (i) => _commit(
+                          (repo) => repo.saveLatitude(latitudeValues[i]),
+                          () => _latitudeRuleOverride = latitudeValues[i]))),
           SettingsRow(
               key: const ValueKey('settings-offsets'),
               title: l.settingsAdjustmentsTitle,
@@ -662,15 +670,27 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
                       ? _selectedMuezzin
                       : muezzinNames[voiceIndex],
               icon: Icons.record_voice_over_outlined,
-              onTap: busy
-                  ? null
-                  : () => _choose(l.settingsAdhanVoice, muezzinNames,
-                      voiceIndex, (i) => _selectedMuezzin = muezzins[i])),
+              onTap: busy ? null : () => _chooseAdhan(voiceIndex)),
           SettingsReminder(
+              switchKey: const ValueKey('settings-reminder'),
+              title: l.settingsPreFajr,
+              description: l.settingsPreFajrDescription,
               value: _preFajrReminder,
               onChanged: busy
                   ? null
-                  : (value) => setState(() => _preFajrReminder = value)),
+                  : (value) => _commit((repo) => repo.savePreFajr(value),
+                      () => _preFajrReminder = value,
+                      notificationsOnly: true)),
+          SettingsReminder(
+              switchKey: const ValueKey('settings-sunrise'),
+              title: l.settingsSunrise,
+              description: l.settingsSunriseDescription,
+              value: _sunriseReminder,
+              onChanged: busy
+                  ? null
+                  : (value) => _commit((repo) => repo.saveSunrise(value),
+                      () => _sunriseReminder = value,
+                      notificationsOnly: true)),
           if (!_notificationsEnabled)
             SettingsRow(
               key: const ValueKey('settings-notification-access'),
@@ -766,18 +786,6 @@ class _AppSettingsPageState extends ConsumerState<AppSettingsPage>
           ]),
         ],
       ],
-      SizedBox(height: t.space6),
-      LocationFlowMessage(message: l.settingsDraftHelp),
-      SizedBox(height: t.space3),
-      ConstrainedBox(
-          constraints: BoxConstraints(minHeight: t.minimumHitTarget),
-          child: LocationFlowAction(
-              key: const ValueKey('settings-save'),
-              label: l.settingsSave,
-              semanticsLabel: l.settingsSave,
-              icon: Icons.check,
-              emphasized: true,
-              onPressed: busy || !_hasLoaded ? null : _saveSettings)),
     ]);
   }
 

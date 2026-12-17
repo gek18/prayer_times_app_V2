@@ -8,6 +8,19 @@ import 'package:shared_preferences/shared_preferences.dart';
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  test('settings read current permission history across coordinator instances',
+      () async {
+    final coordinator = NotificationPermissionCoordinator();
+    await coordinator.captureInstallHistory();
+    expect(await coordinator.wasPermissionAttempted(), isFalse);
+    await coordinator.recordPermissionAttempt();
+    expect(await coordinator.wasPermissionAttempted(), isTrue);
+    expect(await NotificationPermissionCoordinator().wasPermissionAttempted(),
+        isTrue);
+    expect((await SharedPreferences.getInstance()).getKeys(),
+        {'notification_permission_attempted_v1'});
+  });
+
   test('fresh install requests independently of UMP and ad readiness',
       () async {
     final firstFrame = Completer<void>();

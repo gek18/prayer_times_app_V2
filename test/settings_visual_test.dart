@@ -1,4 +1,6 @@
 import 'dart:io';
+import 'package:prayer_times_app/data/audio/adhan_preview.dart';
+import 'helpers/fake_adhan_preview.dart';
 import 'dart:ui' show ImageByteFormat;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -114,7 +116,10 @@ class _Locations extends FakeLocationRepository {
   Future<LocationData?> loadCachedLocation() async => applied ?? location;
   @override
   Future<LocationData> resolveCurrentLocation(
-          {double? oldLat, double? oldLon, bool forceFresh = false, bool requestPermission = true}) async =>
+          {double? oldLat,
+          double? oldLon,
+          bool forceFresh = false,
+          bool requestPermission = true}) async =>
       applied ?? location;
   @override
   Future<List<LocationData>> resolveManualLocationCandidates(
@@ -168,6 +173,7 @@ Future<PrayerViewModel> _open(WidgetTester tester, Size size,
   }
   await tester.pumpWidget(ProviderScope(
       overrides: [
+        adhanPreviewProvider.overrideWithValue(FakeAdhanPreview()),
         notificationServiceProvider
             .overrideWithValue(permissions ?? _Permissions()),
         if (consentCoordinator != null)
@@ -346,7 +352,7 @@ void main() {
   });
 
   testWidgets(
-      'settings routes reuse flows and preserve draft after independent method apply',
+      'settings routes preserve confirmed Asr after independent method apply',
       (tester) async {
     final vm = await _open(tester, const Size(390, 844));
     await _tap(tester, 'settings-asr');
@@ -368,7 +374,7 @@ void main() {
             AppLocalizations.of(tester.element(find.byType(AppSettingsPage)))
                 .settingsAsrHanafi),
         findsOneWidget);
-    await _tap(tester, 'settings-save');
+    expect(find.byKey(const ValueKey('settings-save')), findsNothing);
     final saved = await PrayerCalculationSettingsRepository().load();
     expect(saved.methodOverride, PrayerMethod.egyptian);
     expect(saved.asrSchool, AsrSchool.hanafi);
@@ -378,7 +384,7 @@ void main() {
   });
 
   testWidgets(
-      'applied location summary updates without discarding unrelated Settings draft',
+      'applied location summary updates without losing confirmed Asr',
       (tester) async {
     final vm = await _open(tester, const Size(390, 844));
     await _tap(tester, 'settings-asr');
@@ -404,8 +410,7 @@ void main() {
             calculationMethodLabel(l, vm.dayResult!.profile.method))),
         findsOneWidget);
     expect((await PrayerCalculationSettingsRepository().load()).asrSchool,
-        AsrSchool.standard);
-    await _tap(tester, 'settings-save');
+        AsrSchool.hanafi);
     expect(vm.currentLocationData!.city, 'القاهرة');
     expect(vm.dayResult!.profile.asrSchool, AsrSchool.hanafi);
     expect(vm.dayResult!.profile.isAutomaticMethod, isTrue);
@@ -413,8 +418,7 @@ void main() {
     await _dispose(tester, vm);
   });
 
-  testWidgets(
-      'offset draft survives back and resizing; cancel selection and Settings do not save',
+  testWidgets('offset draft survives resizing and is discarded on back',
       (tester) async {
     final vm = await _open(tester, const Size(390, 844));
     await _tap(tester, 'settings-voice');
@@ -437,15 +441,15 @@ void main() {
             .widget<TextField>(find.byKey(const ValueKey('offset-fajr')))
             .controller!
             .text,
-        '12');
+        '');
     expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
     await _dispose(tester, vm);
     expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
   });
 
-  for (final saveParent in [false, true]) {
+  for (final confirmAsr in [false, true]) {
     testWidgets(
-        'real location confirmation preserves draft; parent save=$saveParent',
+        'real location confirmation respects Asr confirmation=$confirmAsr',
         (tester) async {
       final locations = _Locations();
       final notifications = _Notifications();
@@ -454,12 +458,15 @@ void main() {
       await _tap(tester, 'open-settings');
       await _tap(tester, 'settings-asr');
       await _tap(tester, 'settings-choice-1');
-      await _tap(tester, 'settings-choice-save');
+      await _tap(tester,
+          confirmAsr ? 'settings-choice-save' : 'settings-choice-cancel');
       await _applyCairo(tester, locations);
       final l =
           AppLocalizations.of(tester.element(find.byType(AppSettingsPage)));
       expect(find.text(_cairo.city), findsOneWidget);
-      expect(find.text(l.settingsAsrHanafi), findsOneWidget);
+      expect(
+          find.text(confirmAsr ? l.settingsAsrHanafi : l.settingsAsrStandard),
+          findsOneWidget);
       expect(vm.dayResult!.zoneId, _cairo.zoneId);
       // The production regional policy maps EG to MWL, not Egyptian.
       expect(vm.dayResult!.profile.method, PrayerMethod.muslimWorldLeague);
@@ -468,7 +475,6 @@ void main() {
               calculationMethodLabel(l, PrayerMethod.muslimWorldLeague))),
           findsOneWidget);
       expect(vm.nextPrayerTime, isNotNull);
-      if (saveParent) await _tap(tester, 'settings-save');
       await _tap(tester, 'location-back');
       expect(find.byKey(const ValueKey('open-settings')), findsOneWidget);
       expect(locations.applied!.city, _cairo.city);
@@ -476,20 +482,19 @@ void main() {
       final prefs = await PrayerCalculationSettingsRepository().load();
       expect(prefs.methodOverride, isNull);
       expect(
-          prefs.asrSchool, saveParent ? AsrSchool.hanafi : AsrSchool.standard);
+          prefs.asrSchool, confirmAsr ? AsrSchool.hanafi : AsrSchool.standard);
       expect(vm.dayResult!.profile.asrSchool, prefs.asrSchool);
       expect(notifications.scheduledCoordinates.last.latitude, _cairo.latitude);
       await _tap(tester, 'open-settings');
       expect(find.text(_cairo.city), findsOneWidget);
       expect(
-          find.text(saveParent ? l.settingsAsrHanafi : l.settingsAsrStandard),
+          find.text(confirmAsr ? l.settingsAsrHanafi : l.settingsAsrStandard),
           findsOneWidget);
       await _dispose(tester, vm);
     });
   }
 
-  testWidgets(
-      'confirmed method survives leaving Settings without saving its unrelated draft',
+  testWidgets('confirmed method and reminder persist independently on back',
       (tester) async {
     final vm = await _open(tester, const Size(390, 844), launcher: true);
     await _tap(tester, 'open-settings');
@@ -504,14 +509,14 @@ void main() {
     expect(
         (await SharedPreferences.getInstance())
             .getBool(kPreFajrReminderEnabled),
-        isNull);
+        isFalse);
     expect(vm.dayResult!.profile.method, PrayerMethod.egyptian);
     await _tap(tester, 'open-settings');
     expect(
         tester
             .widget<Switch>(find.byKey(const ValueKey('settings-reminder')))
             .value,
-        isTrue);
+        isFalse);
     await _dispose(tester, vm);
   });
 
@@ -534,9 +539,8 @@ void main() {
     tester.view.physicalSize = const Size(834, 1194);
     await _pump(tester);
     expect(notifications.scheduledCoordinates.length, before);
-    await _tap(tester, 'settings-reminder');
     notifications.fail = true;
-    await _tap(tester, 'settings-save');
+    await _tap(tester, 'settings-reminder');
     final l = AppLocalizations.of(tester.element(find.byType(AppSettingsPage)));
     expect(find.text(l.settingsSavedNotificationWarning), findsWidgets);
     expect(vm.notificationSyncPending, isTrue);
@@ -546,7 +550,7 @@ void main() {
         isFalse);
     expect(notifications.scheduledCoordinates.length, before + 1);
     notifications.fail = false;
-    await _tap(tester, 'settings-save');
+    await _tap(tester, 'settings-sync-retry');
     expect(vm.notificationSyncPending, isFalse);
     await _dispose(tester, vm);
   });
@@ -566,8 +570,7 @@ void main() {
     }
     expect((await PrayerCalculationSettingsRepository().load()).minuteOffsets,
         isEmpty);
-    await _tap(tester, 'location-back');
-    await _tap(tester, 'settings-save');
+    await _tap(tester, 'settings-offsets-save');
     var prefs = await PrayerCalculationSettingsRepository().load();
     expect(prefs.minuteOffsets, {
       for (var i = 0; i < PrayerEvent.values.length; i++)
@@ -576,32 +579,50 @@ void main() {
     await _tap(tester, 'settings-offsets');
     final fajr = find.byKey(const ValueKey('offset-fajr'));
     await tester.enterText(fajr, '');
-    await _tap(tester, 'location-back');
-    await _tap(tester, 'settings-save');
+    await _tap(tester, 'settings-offsets-save');
     prefs = await PrayerCalculationSettingsRepository().load();
     expect(prefs.minuteOffsets.containsKey(PrayerEvent.fajr), isFalse);
     expect(prefs.minuteOffsets.length, 5);
     for (final invalid in ['-181', '1.5', 'bad']) {
       await _tap(tester, 'settings-offsets');
       await tester.enterText(fajr, invalid);
-      await _tap(tester, 'location-back');
-      ScaffoldMessenger.of(tester.element(find.byType(AppSettingsPage)))
-          .removeCurrentSnackBar();
+      final l = AppLocalizations.of(tester.element(fajr));
+      ScaffoldMessenger.of(tester.element(fajr)).removeCurrentSnackBar();
       await _pump(tester);
-      await _tap(tester, 'settings-save');
-      final l =
-          AppLocalizations.of(tester.element(find.byType(AppSettingsPage)));
+      await _tap(tester, 'settings-offsets-save');
       expect(find.text(l.settingsOffsetValidation), findsOneWidget);
       expect((await PrayerCalculationSettingsRepository().load()).minuteOffsets,
           prefs.minuteOffsets);
+      await _tap(tester, 'location-back');
     }
     expect(
         (await SharedPreferences.getInstance()).getString('unrelated'), 'keep');
     await _dispose(tester, vm);
   });
 
+  testWidgets('sunrise is on by default and saves independently of Fajr',
+      (tester) async {
+    final vm = await _open(tester, const Size(390, 844), launcher: true);
+    final prefs = await SharedPreferences.getInstance();
+    final sunrise = find.byKey(const ValueKey('settings-sunrise'));
+    final fajr = find.byKey(const ValueKey('settings-reminder'));
+    await _tap(tester, 'open-settings');
+    expect(tester.widget<Switch>(sunrise).value, isTrue);
+    expect(
+        tester.getTopLeft(sunrise).dy, greaterThan(tester.getTopLeft(fajr).dy));
+    await _tap(tester, 'settings-sunrise');
+    expect(prefs.getBool(kSunriseReminderEnabled), isFalse);
+    expect(prefs.containsKey(kPreFajrReminderEnabled), isFalse);
+    await _tap(tester, 'location-back');
+    await _tap(tester, 'open-settings');
+    expect(tester.widget<Switch>(sunrise).value, isFalse);
+    await _tap(tester, 'settings-sunrise');
+    expect(prefs.getBool(kSunriseReminderEnabled), isTrue);
+    await _dispose(tester, vm);
+  });
+
   testWidgets(
-      'all five voice identifiers and reminder toggle persist without audio playback',
+      'all five voice identifiers persist directly before reminder changes',
       (tester) async {
     final vm = await _open(tester, const Size(390, 844));
     const ids = [
@@ -616,12 +637,12 @@ void main() {
       expect(find.byKey(const ValueKey('settings-choice-4')), findsOneWidget);
       await _tap(tester, 'settings-choice-$i');
       await _tap(tester, 'settings-choice-save');
-      await _tap(tester, 'settings-save');
       expect((await SharedPreferences.getInstance()).getString(kPrayerVoiceKey),
           ids[i]);
+      expect(
+          (await SharedPreferences.getInstance()).getKeys(), {kPrayerVoiceKey});
     }
     await _tap(tester, 'settings-reminder');
-    await _tap(tester, 'settings-save');
     expect(
         (await SharedPreferences.getInstance())
             .getBool(kPreFajrReminderEnabled),
@@ -676,7 +697,7 @@ void main() {
             await _tap(tester, 'settings-choice-save');
           }
           await _tap(tester, 'settings-offsets');
-          _assertTarget(tester, 'settings-offsets-back', size);
+          _assertTarget(tester, 'location-back', size);
           await tester.ensureVisible(find.byKey(const ValueKey('offset-isha')));
           final field = find.byKey(const ValueKey('offset-isha'));
           expect(
@@ -701,17 +722,16 @@ void main() {
           await _pump(tester);
           _assertTextFits(tester);
           expect(tester.takeException(), isNull);
-          await _tap(tester, 'location-back');
-          await tester
-              .ensureVisible(find.byKey(const ValueKey('settings-save')));
-          _assertTarget(tester, 'settings-save', size);
+          await tester.ensureVisible(
+              find.byKey(const ValueKey('settings-offsets-save')));
+          _assertTarget(tester, 'settings-offsets-save', size);
           expect(
               tester
-                  .getRect(find.byKey(const ValueKey('settings-save')))
+                  .getRect(find.byKey(const ValueKey('settings-offsets-save')))
                   .bottom,
               lessThanOrEqualTo(size.height - 20));
           final saveNode = tester
-              .getSemantics(find.byKey(const ValueKey('settings-save')))
+              .getSemantics(find.byKey(const ValueKey('settings-offsets-save')))
               .getSemanticsData();
           expect(saveNode.flagsCollection.toStrings(), contains('isButton'));
           expect(saveNode.label, isNotEmpty);
@@ -757,8 +777,7 @@ void main() {
       await _pump(tester);
       await _capture(tester, '$captureDir/settings_offsets_390x844.png');
       await tester.enterText(find.byKey(const ValueKey('offset-fajr')), '181');
-      await _tap(tester, 'location-back');
-      await _tap(tester, 'settings-save');
+      await _tap(tester, 'settings-offsets-save');
       await _capture(tester, '$captureDir/settings_offset_validation_ar.png');
       await _dispose(tester, vm);
       vm = await _open(tester, const Size(390, 844), light: true);
@@ -773,8 +792,6 @@ void main() {
           await _tap(tester, 'settings-asr');
           await _tap(tester, 'settings-choice-1');
           await _tap(tester, 'settings-choice-save');
-          await tester
-              .ensureVisible(find.byKey(const ValueKey('settings-save')));
           await _pump(tester);
           await _capture(tester,
               '$captureDir/settings_save_draft_${language}_${scale.toInt()}x.png');
@@ -784,8 +801,7 @@ void main() {
       vm = await _open(tester, const Size(390, 844), language: 'en');
       await _tap(tester, 'settings-offsets');
       await tester.enterText(find.byKey(const ValueKey('offset-fajr')), '-181');
-      await _tap(tester, 'location-back');
-      await _tap(tester, 'settings-save');
+      await _tap(tester, 'settings-offsets-save');
       await _capture(tester, '$captureDir/settings_offset_validation_en.png');
       await _dispose(tester, vm);
       for (final key in [

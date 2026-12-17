@@ -1311,6 +1311,18 @@ abstract class AppLocalizations {
   /// **'Send a reminder 10 minutes before the Fajr adhan'**
   String get settingsPreFajrDescription;
 
+  /// No description provided for @settingsSunrise.
+  ///
+  /// In en, this message translates to:
+  /// **'Sunrise alert'**
+  String get settingsSunrise;
+
+  /// No description provided for @settingsSunriseDescription.
+  ///
+  /// In en, this message translates to:
+  /// **'Play a short notification sound at sunrise'**
+  String get settingsSunriseDescription;
+
   /// No description provided for @settingsSave.
   ///
   /// In en, this message translates to:
@@ -1479,16 +1491,16 @@ abstract class AppLocalizations {
   /// **'Diagnostics'**
   String get settingsDiagnostics;
 
-  /// No description provided for @settingsDraftHelp.
+  /// No description provided for @adhanPreviewFailed.
   ///
   /// In en, this message translates to:
-  /// **'Calculation options, voice and reminder edits apply when you save. Location and calculation method have separate confirmation.'**
-  String get settingsDraftHelp;
+  /// **'Could not play the adhan preview.'**
+  String get adhanPreviewFailed;
 
   /// No description provided for @settingsOffsetsDraftHelp.
   ///
   /// In en, this message translates to:
-  /// **'Adjustments are in minutes from −180 to 180. Leave a field empty to remove its adjustment. Return to Settings to save your draft.'**
+  /// **'Adjust by −180 to 180 minutes. Leave a field empty to remove its adjustment, then tap Save.'**
   String get settingsOffsetsDraftHelp;
 
   /// No description provided for @qiblaTitle.
@@ -1692,13 +1704,13 @@ abstract class AppLocalizations {
   /// No description provided for @settingsSaveNotStarted.
   ///
   /// In en, this message translates to:
-  /// **'Could not read the saved settings. No changes were written. Retry verification; your draft is kept.'**
+  /// **'Could not read the saved settings. No changes were written. Please retry.'**
   String get settingsSaveNotStarted;
 
   /// No description provided for @settingsSaveFailed.
   ///
   /// In en, this message translates to:
-  /// **'Saving failed. The stored values are unchanged. Your draft is kept; you can retry.'**
+  /// **'Saving failed. The previous value is unchanged. Please retry.'**
   String get settingsSaveFailed;
 
   /// No description provided for @settingsSavePartial.
@@ -1710,7 +1722,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsSaveIndeterminate.
   ///
   /// In en, this message translates to:
-  /// **'Could not verify which settings were saved. Your draft is kept. Retry verification before saving again.'**
+  /// **'Could not verify the saved value. Reload settings before trying again.'**
   String get settingsSaveIndeterminate;
 
   /// No description provided for @settingsPartialSyncWarning.

@@ -14,6 +14,7 @@ import '../audio/audio_catalog.dart';
 import '../audio/audio_preference_migration.dart';
 import '../repositories/location_repository.dart';
 import '../repositories/prayer_calculation_settings_repository.dart';
+import 'android_channel_planner.dart';
 import 'prayer_calculation.dart';
 import 'prayer_location_zone.dart';
 import 'prayer_notification_reconciler.dart';
@@ -25,6 +26,7 @@ final notificationServiceProvider = Provider((ref) => NotificationService());
 
 const String kPrayerVoiceKey = 'prayer_voice_key';
 const String kPreFajrReminderEnabled = 'pre_fajr_reminder_enabled';
+const String kSunriseReminderEnabled = 'sunrise_reminder_enabled';
 const bool prayerDebugNotificationTestEnabled =
     bool.fromEnvironment('PRAYER_DEBUG_NOTIFICATION_TEST');
 
@@ -137,18 +139,7 @@ class NotificationService
     developer.log('✅ NotificationService initialized');
   }
 
-  static const List<String> _legacyAndroidSoundNames = [
-    'yasir',
-    'naseer',
-    'mishary',
-    'abdulbasit',
-    'mekkah',
-    'notification',
-  ];
-
-  static final Set<String> _currentAndroidSoundNames = {
-    for (final entry in AudioCatalog.all) entry.androidRawResourceName,
-  };
+  final _channelPlanner = AndroidChannelPlanner(AudioCatalog.all);
 
   Future<List<AndroidNotificationChannel>> _planAndroidChannels({
     required Object? legacyVoice,
@@ -166,38 +157,7 @@ class NotificationService
     if (installed == null) {
       throw StateError('Cannot read Android notification channel settings');
     }
-    final channelsById = {for (final channel in installed) channel.id: channel};
-    final missing = AudioCatalog.all
-        .where((entry) => !channelsById.containsKey(entry.androidChannelId))
-        .toList();
-
-    // A legacy channel that was never created has no user restrictions to
-    // inherit; only unreadable channel state (above) aborts.
-    final legacyAdhanId = _legacyChannelId(legacyVoice);
-    final inheritedAdhan =
-        legacyAdhanId == null ? null : channelsById[legacyAdhanId];
-    final inheritedNotification = channelsById['prayer_channel_notification'];
-
-    final planned = <AndroidNotificationChannel>[];
-    for (final entry in missing) {
-      final inherited = entry.id == AudioCatalog.shortNotificationId
-          ? inheritedNotification
-          : inheritedAdhan;
-      planned.add(migrateAndroidNotificationChannel(entry, inherited));
-    }
-
-    if (!channelsById.containsKey('prayer_reminder_channel')) {
-      planned.add(
-        const AndroidNotificationChannel(
-          'prayer_reminder_channel',
-          'تذكيرات الصلاة',
-          description: 'تنبيهات بدون صوت مخصص',
-          importance: Importance.high,
-          playSound: false,
-        ),
-      );
-    }
-    return planned;
+    return _channelPlanner.plan(installed: installed, legacyVoice: legacyVoice);
   }
 
   Future<void> _applyAndroidChannelPlan(
@@ -218,17 +178,6 @@ class NotificationService
   Future<void> _ensureAndroidChannels({required Object? legacyVoice}) async {
     final channels = await _planAndroidChannels(legacyVoice: legacyVoice);
     await _applyAndroidChannelPlan(channels);
-  }
-
-  /// The pre-AUDIO-05 channel for a stored legacy voice. A missing value was
-  /// the legacy `mishary.mp3` default; anything unrecognized has no channel.
-  String? _legacyChannelId(Object? legacyVoice) {
-    if (legacyVoice == null) return 'prayer_channel_mishary';
-    if (legacyVoice is! String) return null;
-    final raw = legacyVoice.trim().toLowerCase().split('.').first;
-    return _legacyAndroidSoundNames.contains(raw)
-        ? 'prayer_channel_$raw'
-        : null;
   }
 
   /// Legacy source for channel restrictions: the journaled pre-migration value
@@ -252,35 +201,8 @@ class NotificationService
   AndroidNotificationChannel migrateAndroidNotificationChannel(
     AudioCatalogEntry entry,
     AndroidNotificationChannel? previous,
-  ) {
-    final rawName = entry.androidRawResourceName;
-    final previousSound = previous?.sound;
-    final sound = switch (previousSound) {
-      RawResourceAndroidNotificationSound(:final sound)
-          when !_currentAndroidSoundNames.contains(sound) =>
-        RawResourceAndroidNotificationSound(rawName),
-      final customSound when customSound != null => customSound,
-      _ => RawResourceAndroidNotificationSound(rawName),
-    };
-    final playSound = previous?.playSound ?? true;
-    return AndroidNotificationChannel(
-      entry.androidChannelId,
-      entry.arabicName,
-      description: 'تنبيهات الصلاة',
-      groupId: previous?.groupId,
-      importance: previous?.importance ?? Importance.max,
-      bypassDnd: previous?.bypassDnd ?? false,
-      playSound: playSound,
-      sound: playSound ? sound : null,
-      enableVibration: previous?.enableVibration ?? true,
-      vibrationPattern: previous?.vibrationPattern,
-      showBadge: previous?.showBadge ?? true,
-      enableLights: previous?.enableLights ?? false,
-      ledColor: previous?.ledColor,
-      audioAttributesUsage:
-          previous?.audioAttributesUsage ?? AudioAttributesUsage.notification,
-    );
-  }
+  ) =>
+      _channelPlanner.migrate(entry, previous);
 
   Future<bool> canScheduleExactAlarms() async {
     if (!_isAndroid) return true;
@@ -555,6 +477,7 @@ class NotificationService
       final voice =
           prefs.getString(kPrayerVoiceKey) ?? AudioCatalog.defaultAdhanId;
       final reminderEnabled = prefs.getBool(kPreFajrReminderEnabled) ?? true;
+      final sunriseEnabled = prefs.getBool(kSunriseReminderEnabled) ?? true;
       final calculationSettings =
           PrayerCalculationSettingsRepository().loadFrom(prefs);
       _recordNotificationTiming(
@@ -567,6 +490,9 @@ class NotificationService
         now: DateTime.now(),
         voice: voice,
         preFajrReminder: reminderEnabled,
+        additionalReminders: [
+          if (sunriseEnabled) PrayerReminderRule.sunrise,
+        ],
         preferences: calculationSettings,
         zoneId: PrayerLocationZone.fromVerifiedId(zoneId).name,
         maxPending: Platform.isIOS

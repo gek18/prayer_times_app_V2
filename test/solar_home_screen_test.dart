@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:prayer_times_app/core/theme/salat_design_tokens.dart';
 import 'package:prayer_times_app/l10n/app_localizations.dart';
@@ -132,6 +133,44 @@ void main() {
   setUp(() {
     timezone.setLocalLocation(timezone.getLocation('Europe/Istanbul'));
     SharedPreferences.setMockInitialValues({});
+  });
+
+  testWidgets('countdown ticks leave the banner alone until prayer changes',
+      (tester) async {
+    var now = DateTime.utc(2026, 6, 1, 8);
+    final vm = PrayerViewModel(
+        _HomeLocationRepository(), _HomeNotificationScheduler(),
+        now: () => now);
+    await _waitForPrayerData(tester, vm);
+    var builds = 0;
+    await tester.pumpWidget(ProviderScope(
+      overrides: [prayerViewModelProvider.overrideWith((ref) => vm)],
+      child: Consumer(builder: (_, ref, __) {
+        ref.watch(homePrayerSelection);
+        return _homeTestApp(vm, listenToAllChanges: false,
+            bannerAdBuilder: (_) {
+          builds++;
+          return const SizedBox.shrink();
+        });
+      }),
+    ));
+    await tester.pump();
+    SolarPrayerHero hero() => tester.widget(find.byType(SolarPrayerHero));
+    final initialBuilds = builds;
+    final initialName = hero().eventName;
+    final initialCountdown = hero().countdown;
+    expect(initialBuilds, greaterThan(0));
+    for (var i = 0; i < 3; i++) {
+      now = now.add(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(hero().countdown, isNot(initialCountdown));
+    expect(builds, initialBuilds);
+    now = vm.nextPrayerTime!.add(const Duration(seconds: 1));
+    await tester.pump(const Duration(seconds: 1));
+    expect(hero().eventName, isNot(initialName));
+    expect(builds, greaterThan(initialBuilds));
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('Solar Home stays within the approved responsive matrix',
@@ -486,8 +525,7 @@ void main() {
     expect(
       find.descendant(
         of: find.byKey(const ValueKey<String>('action-hisn')),
-        matching: find.text(
-            'ذِكْرٌ وَدُعَاءٌ'),
+        matching: find.text('ذِكْرٌ وَدُعَاءٌ'),
       ),
       findsOneWidget,
     );
@@ -629,6 +667,7 @@ PrayerViewModel _createViewModel({DateTime Function()? now}) => PrayerViewModel(
 
 Widget _homeTestApp(
   PrayerViewModel viewModel, {
+  bool listenToAllChanges = true,
   double textScale = 1,
   WidgetBuilder? bannerAdBuilder,
   VoidCallback? onSelectLocation,
@@ -644,7 +683,8 @@ Widget _homeTestApp(
         extensions: const <ThemeExtension<dynamic>>[SalatDesignTokens.dark],
       ),
       home: AnimatedBuilder(
-        animation: viewModel,
+        animation:
+            listenToAllChanges ? viewModel : const AlwaysStoppedAnimation(0),
         builder: (context, _) => MediaQuery(
           data: MediaQuery.of(context).copyWith(
             textScaler: TextScaler.linear(textScale),

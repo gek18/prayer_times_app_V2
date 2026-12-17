@@ -62,3 +62,15 @@ key.properties
 .env
 .env.*
 !.env.example
+
+# Generated Gradle reports. Keep dependency verification metadata tracked.
+/android/build/reports/dependency-verification/
+
+# Private device and release evidence. Preserve these files locally.
+/artifacts/device-test/
+/artifacts/superseded/
+/audit/android-device-01/
+/audit/rc-04-a/apks/
+/audit/rc-04-a/symbols/
+/audit/rc-04-a/upload.rsa
+/audit/rc-04-a/06-cert.txt

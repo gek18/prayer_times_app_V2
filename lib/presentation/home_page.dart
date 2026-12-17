@@ -220,13 +220,12 @@ class _HomePageState extends ConsumerState<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final state = ref.watch(prayerViewModelProvider);
-    final viewModel = ref.read(prayerViewModelProvider.notifier);
+    final viewModel = ref.watch(homePrayerSelection).model;
 
     return SolarHomeScreen(
-      state: state,
+      state: viewModel,
       viewModel: viewModel,
-      bannerAdBuilder: (_) => PrayerBannerAd(
+      bannerAdBuilder: (_) => AdaptivePrayerBanner(
         adUnitId: AdConfig.bannerUnitIdFor(AdPlacement.home),
       ),
       onSelectLocation: () => _openLocationSelection(viewModel),

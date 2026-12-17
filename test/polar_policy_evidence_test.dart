@@ -77,8 +77,13 @@ void main() {
       now: tz.TZDateTime(zone, 2025, 6, 21),
       voice: 'mishary.mp3',
       preFajrReminder: false,
+      additionalReminders: const [PrayerReminderRule.sunrise],
       zoneId: zone.name,
     );
+    expect(
+        scheduled.any((n) =>
+            n.eventIds.any((id) => id.startsWith('2025-06-21|sunrise|'))),
+        isFalse);
     expect(
         scheduled.any((notification) => notification.eventIds
             .any((id) => id.startsWith('2025-06-21|maghrib|'))),

@@ -689,6 +689,13 @@ class AppLocalizationsAr extends AppLocalizations {
       'إرسال تذكير قبل أذان الفجر بـ 10 دقائق';
 
   @override
+  String get settingsSunrise => 'تنبيه الشروق';
+
+  @override
+  String get settingsSunriseDescription =>
+      'إرسال تنبيه بصوت قصير عند شروق الشمس';
+
+  @override
   String get settingsSave => 'حفظ التعديلات';
 
   @override
@@ -782,12 +789,11 @@ class AppLocalizationsAr extends AppLocalizations {
   String get settingsDiagnostics => 'أدوات التشخيص';
 
   @override
-  String get settingsDraftHelp =>
-      'تُطبّق خيارات الحساب والصوت والتذكير عند حفظ التعديلات. للموقع وطريقة الحساب تأكيد مستقل.';
+  String get adhanPreviewFailed => 'تعذّر تشغيل معاينة الأذان.';
 
   @override
   String get settingsOffsetsDraftHelp =>
-      'التعديلات بالدقائق من −180 إلى 180. اترك الحقل فارغًا لإزالة التعديل. ارجع إلى الإعدادات لحفظ المسودة.';
+      'عدّل الدقائق من −180 إلى 180. اترك الحقل فارغًا لإزالة التعديل، ثم اضغط حفظ.';
 
   @override
   String get qiblaTitle => 'اتجاه القبلة';
@@ -905,11 +911,11 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get settingsSaveNotStarted =>
-      'تعذّر قراءة الإعدادات المحفوظة، ولم تبدأ الكتابة. أعد التحقق؛ مسودتك محفوظة في هذه الصفحة.';
+      'تعذّر قراءة الإعدادات المحفوظة. لم يتغيّر شيء. أعد المحاولة.';
 
   @override
   String get settingsSaveFailed =>
-      'فشل الحفظ وبقيت القيم المخزنة دون تغيير. مسودتك باقية ويمكنك إعادة المحاولة.';
+      'تعذّر الحفظ. بقيت القيمة السابقة كما هي. أعد المحاولة.';
 
   @override
   String get settingsSavePartial =>
@@ -917,7 +923,7 @@ class AppLocalizationsAr extends AppLocalizations {
 
   @override
   String get settingsSaveIndeterminate =>
-      'تعذّر التحقق من الإعدادات التي حُفظت. مسودتك باقية؛ أعد التحقق قبل الحفظ مجددًا.';
+      'تعذّر التحقق من القيمة المحفوظة. أعد تحميل الإعدادات قبل المحاولة مجددًا.';
 
   @override
   String get settingsPartialSyncWarning =>

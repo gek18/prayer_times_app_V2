@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:developer' as developer;
-import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -45,9 +44,36 @@ class BannerRetryController {
   void dispose() => _recovery.dispose();
 }
 
-class PrayerBannerAd extends ConsumerStatefulWidget {
+class AdaptivePrayerBanner extends StatelessWidget {
   final String? adUnitId;
-  const PrayerBannerAd({super.key, required this.adUnitId});
+  const AdaptivePrayerBanner({super.key, required this.adUnitId});
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.hasBoundedWidth
+              ? constraints.maxWidth.floor()
+              : AdSize.banner.width;
+          if (width <= 0) return const SizedBox.shrink();
+          final android = Theme.of(context).platform == TargetPlatform.android;
+          final adaptiveWidth = android ? width : null;
+          return PrayerBannerAd(
+            key: ValueKey((
+              adUnitId,
+              adaptiveWidth,
+              MediaQuery.maybeOrientationOf(context)
+            )),
+            adUnitId: adUnitId,
+            width: adaptiveWidth,
+          );
+        },
+      );
+}
+
+class PrayerBannerAd extends ConsumerStatefulWidget {
+  const PrayerBannerAd({super.key, required this.adUnitId, this.width});
+  final String? adUnitId;
+  final int? width;
 
   @override
   ConsumerState<PrayerBannerAd> createState() => _PrayerBannerAdState();
@@ -56,6 +82,7 @@ class PrayerBannerAd extends ConsumerStatefulWidget {
 class _PrayerBannerAdState extends ConsumerState<PrayerBannerAd>
     with WidgetsBindingObserver {
   BannerAd? _bannerAd;
+  BannerAd? _pending;
   bool _isLoaded = false;
   bool _loading = false;
   bool _isInForeground = true;
@@ -85,6 +112,10 @@ class _PrayerBannerAdState extends ConsumerState<PrayerBannerAd>
     if (!_consent.adsAuthorized) {
       _loadGeneration++;
       _retry.reset();
+      _pending?.dispose();
+      _pending = null;
+      _activeRequestGeneration = null;
+      _loading = false;
       _bannerAd?.dispose();
       _bannerAd = null;
       if (mounted) setState(() => _isLoaded = false);
@@ -104,11 +135,6 @@ class _PrayerBannerAdState extends ConsumerState<PrayerBannerAd>
         _loading ||
         _bannerAd != null ||
         _permanentLoadFailure) {
-      if (unitId == null) {
-        developer.log(
-          '[AdMob] banner platform=${Platform.operatingSystem} unavailable test_mode=${AdConfig.testMode}',
-        );
-      }
       return;
     }
     _loading = true;
@@ -146,57 +172,79 @@ class _PrayerBannerAdState extends ConsumerState<PrayerBannerAd>
       return;
     }
 
-    late final BannerAd ad;
-    ad = BannerAd(
-      size: AdSize.banner,
-      adUnitId: unitId,
-      listener: BannerAdListener(
-        onAdLoaded: (ad) {
-          if (!mounted ||
-              !_consent.adsAuthorized ||
-              generation != _loadGeneration) {
-            ad.dispose();
-            _finishStaleRequest(generation);
-            return;
-          }
-          _loadGeneration++;
-          _loading = false;
-          _activeRequestGeneration = null;
-          _retry.reset();
-          developer.log(
-            '[AdMob] banner platform=${Platform.operatingSystem} loaded test_mode=${AdConfig.testMode}',
-          );
-          setState(() {
-            _bannerAd = ad as BannerAd;
-            _isLoaded = true;
-          });
-        },
-        onAdFailedToLoad: (ad, error) {
-          if (!mounted || generation != _loadGeneration) {
-            ad.dispose();
-            _finishStaleRequest(generation);
-            return;
-          }
-          _loadGeneration++;
-          _loading = false;
-          _activeRequestGeneration = null;
-          ad.dispose();
-          developer.log(
-            '[AdMob] banner platform=${Platform.operatingSystem} load_failed code=${error.code} domain=${error.domain} test_mode=${AdConfig.testMode}',
-          );
-          if (isTransientAdLoadError(error.code)) {
-            _scheduleRetry(_loadGeneration);
-          } else {
-            _permanentLoadFailure = true;
-            _retry.reset();
-          }
-        },
-      ),
-      request: AdConfig.request,
-    );
-
     try {
-      ad.load();
+      final width = widget.width;
+      AdSize? size;
+      if (width != null) {
+        try {
+          size = await AdSize.getCurrentOrientationAnchoredAdaptiveBannerAdSize(
+              width);
+        } on Exception {
+          developer.log('[AdMob] banner adaptive size unavailable');
+        }
+        if (!mounted || generation != _loadGeneration) return;
+        if (!_isInForeground ||
+            !_consent.adsAuthorized ||
+            (size == null && width < AdSize.banner.width)) {
+          _loading = false;
+          _activeRequestGeneration = null;
+          if (_consent.canRecoverAdLoads) _scheduleRetry(generation);
+          return;
+        }
+      }
+      final ad = BannerAd(
+        size: size ?? AdSize.banner,
+        adUnitId: unitId,
+        listener: BannerAdListener(
+          onAdImpression: (_) => debugPrint('[AdMob] banner impression'),
+          onAdLoaded: (ad) {
+            if (!identical(_pending, ad)) return;
+            _pending = null;
+            if (!mounted ||
+                !_consent.adsAuthorized ||
+                generation != _loadGeneration) {
+              ad.dispose();
+              _finishStaleRequest(generation);
+              return;
+            }
+            _loadGeneration++;
+            _loading = false;
+            _activeRequestGeneration = null;
+            _retry.reset();
+            debugPrint('[AdMob] banner loaded');
+            setState(() {
+              _bannerAd = ad as BannerAd;
+              _isLoaded = true;
+            });
+          },
+          onAdFailedToLoad: (ad, error) {
+            if (!identical(_pending, ad)) return;
+            _pending = null;
+            if (!mounted || generation != _loadGeneration) {
+              ad.dispose();
+              _finishStaleRequest(generation);
+              return;
+            }
+            _loadGeneration++;
+            _loading = false;
+            _activeRequestGeneration = null;
+            ad.dispose();
+            debugPrint(
+                '[AdMob] banner load_failed code=${error.code} domain=${error.domain}');
+            if (isTransientAdLoadError(error.code)) {
+              _scheduleRetry(_loadGeneration);
+            } else {
+              _permanentLoadFailure = true;
+              _retry.reset();
+            }
+          },
+        ),
+        request: AdConfig.request,
+      );
+
+      _pending = ad;
+      debugPrint('[AdMob] banner request ${ad.size.width}x${ad.size.height}');
+      await ad.load();
     } catch (error, stackTrace) {
       if (generation != _loadGeneration) {
         _finishStaleRequest(generation);
@@ -205,13 +253,13 @@ class _PrayerBannerAdState extends ConsumerState<PrayerBannerAd>
       _loadGeneration++;
       _loading = false;
       _activeRequestGeneration = null;
-      ad.dispose();
+      _pending?.dispose();
+      _pending = null;
       developer.log(
         '[AdMob] banner load request failed test_mode=${AdConfig.testMode}',
         stackTrace: stackTrace,
       );
-      _permanentLoadFailure = true;
-      _retry.reset();
+      _scheduleRetry(_loadGeneration);
     }
   }
 
@@ -256,6 +304,8 @@ class _PrayerBannerAdState extends ConsumerState<PrayerBannerAd>
     _loadGeneration++;
     _retry.dispose();
     _consent.removeListener(_consentChanged);
+    _pending?.dispose();
+    _pending = null;
     _bannerAd?.dispose();
     super.dispose();
   }

@@ -8,11 +8,26 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity: FlutterActivity() {
+  private val preview by lazy { AdhanPreview(this) }
+
+  override fun onPause() {
+    preview.stop()
+    super.onPause()
+  }
+
   private val CHANNEL = "qibla/declination"
   private val ADS_PRIVACY_CHANNEL = "com.wisam.salatTime/ads_privacy"
 
   override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
     super.configureFlutterEngine(flutterEngine)
+    MethodChannel(flutterEngine.dartExecutor.binaryMessenger,
+      "com.wisam.salatTime/adhan_preview/v1").setMethodCallHandler { call, result ->
+      when (call.method) {
+        "play" -> result.success(preview.play(call.argument<String>("android")))
+        "stop" -> { preview.stop(); result.success(null) }
+        else -> result.notImplemented()
+      }
+    }
 
     MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
       if (call.method == "getDeclination") {

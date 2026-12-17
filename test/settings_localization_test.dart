@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'package:prayer_times_app/data/audio/adhan_preview.dart';
+import 'helpers/fake_adhan_preview.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -65,6 +67,7 @@ Future<AppLocalizations> _open(WidgetTester tester, String language,
   addTearDown(tester.view.resetDevicePixelRatio);
   await tester.pumpWidget(ProviderScope(
     overrides: [
+      adhanPreviewProvider.overrideWithValue(FakeAdhanPreview()),
       notificationServiceProvider.overrideWithValue(
           notificationService ?? _Permissions(notifications, exact)),
       prayerCalculationSettingsRepositoryProvider.overrideWithValue(
@@ -151,28 +154,22 @@ void main() {
       expect(find.byType(TextField), findsNWidgets(6));
       final first = find.byType(TextField).first;
       await tester.enterText(first, '181');
-      await tester.tap(find.byKey(const ValueKey('location-back')));
-      await tester.pumpAndSettle();
       await tester.ensureVisible(find.text(l10n.settingsSave));
       await tester.tap(find.text(l10n.settingsSave));
       await tester.pumpAndSettle();
       expect(find.text(l10n.settingsOffsetValidation), findsOneWidget);
-      expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
-      ScaffoldMessenger.of(tester.element(find.byType(AppSettingsPage)))
-          .removeCurrentSnackBar();
-      await tester.pumpAndSettle();
-      await tester
-          .ensureVisible(find.byKey(const ValueKey('settings-offsets')));
-      await tester.tap(find.byKey(const ValueKey('settings-offsets')));
+      expect((await SharedPreferences.getInstance()).getKeys(),
+          {kPrayerVoiceKey, PrayerCalculationSettingsRepository.key});
+      expect((await SharedPreferences.getInstance()).getString(kPrayerVoiceKey),
+          AudioCatalog.basrawiId);
+      ScaffoldMessenger.of(tester.element(first)).removeCurrentSnackBar();
       await tester.pumpAndSettle();
       expect(tester.widget<TextField>(first).controller!.text, '181');
       await tester.enterText(first, '-180');
-      await tester.tap(find.byKey(const ValueKey('location-back')));
-      await tester.pumpAndSettle();
       await tester.ensureVisible(find.text(l10n.settingsSave));
       await tester.tap(find.text(l10n.settingsSave));
       await tester.pumpAndSettle();
-      expect(find.text(l10n.settingsSaved), findsOneWidget);
+      expect(find.byType(TextField), findsNothing);
       final saved = await PrayerCalculationSettingsRepository().load();
       expect(saved.asrSchool, AsrSchool.hanafi);
       expect(saved.latitudeRuleOverride, LatitudeRule.seventhOfNight);

@@ -434,7 +434,7 @@ void main() {
             .widget<TextField>(find.byKey(const ValueKey('offset-fajr')))
             .controller!
             .text,
-        '12');
+        '');
     await _captureAppearance(tester, 'offsets-light');
     nav.pop();
     await _pump(tester);

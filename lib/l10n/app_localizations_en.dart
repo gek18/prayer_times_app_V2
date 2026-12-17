@@ -703,6 +703,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Send a reminder 10 minutes before the Fajr adhan';
 
   @override
+  String get settingsSunrise => 'Sunrise alert';
+
+  @override
+  String get settingsSunriseDescription =>
+      'Play a short notification sound at sunrise';
+
+  @override
   String get settingsSave => 'Save changes';
 
   @override
@@ -796,12 +803,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsDiagnostics => 'Diagnostics';
 
   @override
-  String get settingsDraftHelp =>
-      'Calculation options, voice and reminder edits apply when you save. Location and calculation method have separate confirmation.';
+  String get adhanPreviewFailed => 'Could not play the adhan preview.';
 
   @override
   String get settingsOffsetsDraftHelp =>
-      'Adjustments are in minutes from −180 to 180. Leave a field empty to remove its adjustment. Return to Settings to save your draft.';
+      'Adjust by −180 to 180 minutes. Leave a field empty to remove its adjustment, then tap Save.';
 
   @override
   String get qiblaTitle => 'Qibla direction';
@@ -921,11 +927,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsSaveNotStarted =>
-      'Could not read the saved settings. No changes were written. Retry verification; your draft is kept.';
+      'Could not read the saved settings. No changes were written. Please retry.';
 
   @override
   String get settingsSaveFailed =>
-      'Saving failed. The stored values are unchanged. Your draft is kept; you can retry.';
+      'Saving failed. The previous value is unchanged. Please retry.';
 
   @override
   String get settingsSavePartial =>
@@ -933,7 +939,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsSaveIndeterminate =>
-      'Could not verify which settings were saved. Your draft is kept. Retry verification before saving again.';
+      'Could not verify the saved value. Reload settings before trying again.';
 
   @override
   String get settingsPartialSyncWarning =>

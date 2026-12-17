@@ -15,6 +15,7 @@ import 'settings_persistence_reliability_test.dart' show ImmediatePrayerSyncLock
 /// Records the mode and channel of the latest submission for each ID.
 class _ModeRecordingNotifications extends FakeAndroidNotifications {
   bool exactAllowed = false;
+  final titles = <int, String?>{};
   final submitted = <int, (AndroidScheduleMode, String?)>{};
   int submissions = 0;
   void Function()? onSubmit;
@@ -34,6 +35,7 @@ class _ModeRecordingNotifications extends FakeAndroidNotifications {
     DateTimeComponents? matchDateTimeComponents,
   }) async {
     submissions++;
+    titles[id] = title;
     submitted[id] = (scheduleMode, notificationDetails?.channelId);
     pending.add(id);
     onSubmit?.call();
@@ -96,6 +98,7 @@ void main() {
 
   test('recovery leaves disabled reminders disabled', () async {
     h.store.data['flutter.$kPreFajrReminderEnabled'] = false;
+    h.store.data['flutter.$kSunriseReminderEnabled'] = false;
     await h.service.scheduleAllNotifications(_coordinates);
     android.exactAllowed = true;
     await h.service.scheduleAllNotifications(_coordinates);
@@ -126,14 +129,30 @@ void main() {
       expect(pendingModes(), {AndroidScheduleMode.inexactAllowWhileIdle});
     });
 
-    test('does not bring back disabled pre-Fajr reminders', () async {
+    test('restores sunrise by default while pre-Fajr is disabled', () async {
       h.store.data['flutter.$kPreFajrReminderEnabled'] = false;
       final ids = await revokeAndReboot();
       android.pending.clear();
       await freshEngine().scheduleCachedNotifications();
       expect(android.pending, ids);
-      expect(pendingChannels(),
-          isNot(contains(AudioCatalog.shortNotification.androidChannelId)));
+      final titles = android.pending.map((id) => android.titles[id]);
+      expect(titles, isNot(contains('تذكير قبل الفجر')));
+      expect(titles, contains('حان وقت الشروق'));
+      for (final id in android.pending.where(
+          (id) => android.titles[id] == 'حان وقت الشروق')) {
+        expect(android.submitted[id]!.$2, AudioCatalog.shortNotification.androidChannelId);
+      }
+    });
+
+    test('disabling sunrise keeps the pre-Fajr reminder through reboot', () async {
+      h.store.data['flutter.$kSunriseReminderEnabled'] = false;
+      final ids = await revokeAndReboot();
+      android.pending.clear();
+      await freshEngine().scheduleCachedNotifications();
+      expect(android.pending, ids);
+      final titles = android.pending.map((id) => android.titles[id]);
+      expect(titles, contains('تذكير قبل الفجر'));
+      expect(titles, isNot(contains('حان وقت الشروق')));
     });
 
     test('completes when the plugin drops stale requests mid-run', () async {
