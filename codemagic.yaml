@@ -394,8 +394,8 @@ workflows:
       - /tmp/xcodebuild_logs/*.log
       - ios/Podfile.lock
 
-  ios_110_upload_7:
-    name: iOS 1.1.0 (7) signed IPA and App Store Connect upload
+  ios_111_signed_8:
+    name: iOS 1.1.1 (8) signed IPA only (manual, no upload)
     max_build_duration: 120
     instance_type: mac_mini_m2
     # App Store Connect integration configured in Codemagic.
@@ -431,7 +431,7 @@ workflows:
           esac
           test "$(pod --version)" = "1.16.2"
           app_version=$(awk '/^version:[[:space:]]*/ { print $2; exit }' pubspec.yaml)
-          test "$app_version" = "1.1.0+5" || { echo "Expected pubspec version 1.1.0+5, got: $app_version" >&2; exit 1; }
+          test "$app_version" = "1.1.1+8" || { echo "Expected pubspec version 1.1.1+8, got: $app_version" >&2; exit 1; }
       - name: Get locked Flutter packages
         script: |
           set -euo pipefail
@@ -480,10 +480,9 @@ workflows:
       - name: Build signed iOS IPA artifact
         script: |
           set -o pipefail
-          # iOS 1.0.0 used build 5. Keep the Android versionCode unchanged.
           flutter build ipa --release --no-pub -v \
-            --build-number=7 --dart-define=ADMOB_TEST_MODE=false \
-            --obfuscate --split-debug-info=build/symbols/ios-1.1.0-7 \
+            --dart-define=ADMOB_TEST_MODE=false \
+            --obfuscate --split-debug-info=build/symbols/ios-1.1.1-8 \
             --export-options-plist="$HOME/export_options.plist" \
             2>&1 | tee build/codemagic-logs/flutter-build-ipa-testflight.log
       - name: Verify signed IPA version, build number and bundle ID
@@ -495,8 +494,8 @@ workflows:
           ditto -x -k "${ipa[0]}" "$work"
           app="$work/Payload/Runner.app"
           codesign --verify --deep --strict "$app"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")" = "1.1.0"
-          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = "7"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Info.plist")" = "1.1.1"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$app/Info.plist")" = "8"
           bash tool/check-ipa-slices.sh "${ipa[0]}"
           for sound in ios/Runner/Resources/*.caf; do
             test -s "$app/$(basename "$sound")"
@@ -515,16 +514,10 @@ workflows:
           plutil -lint "$privacy_manifest"
     artifacts:
       - build/ios/ipa/*.ipa
-      - build/symbols/ios-1.1.0-7/*.symbols
+      - build/symbols/ios-1.1.1-8/*.symbols
       - build/ios/archive/*.xcarchive/dSYMs/**
       - build/codemagic-logs/*.log
       - /tmp/xcodebuild_logs/*.log
-    publishing:
-      app_store_connect:
-        auth: integration
-        submit_to_testflight: false
-        submit_to_app_store: false
-
   ios_testflight_upload:
     name: iOS TestFlight upload (manual, no automatic submission)
     max_build_duration: 120

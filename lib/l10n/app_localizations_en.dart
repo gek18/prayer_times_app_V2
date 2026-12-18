@@ -849,6 +849,28 @@ class AppLocalizationsEn extends AppLocalizations {
   String get qiblaRetry => 'Try again';
 
   @override
+  String get qiblaNorth => 'N';
+
+  @override
+  String get qiblaEast => 'E';
+
+  @override
+  String get qiblaSouth => 'S';
+
+  @override
+  String get qiblaWest => 'W';
+
+  @override
+  String qiblaTurnRight(int degrees) {
+    return '$degrees° right';
+  }
+
+  @override
+  String qiblaTurnLeft(int degrees) {
+    return '$degrees° left';
+  }
+
+  @override
   String get qiblaAligned => 'Aligned — this is the Qibla direction';
 
   @override

@@ -1,7 +1,7 @@
 name: prayer_times_app
 description: "Prayer Times App for Europe and Germany"
 publish_to: "none"
-version: 1.1.0+5
+version: 1.1.1+8
 
 environment:
   

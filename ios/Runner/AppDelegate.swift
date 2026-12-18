@@ -60,12 +60,27 @@ import AVFoundation
   }
 }
 
-private final class AdhanPreview {
+private final class AdhanPreview: NSObject, AVAudioPlayerDelegate {
   private var player: AVAudioPlayer?
+  private var previousSession: (AVAudioSession.Category, AVAudioSession.Mode, AVAudioSession.CategoryOptions)?
 
   func stop() {
+    player?.delegate = nil
     player?.stop()
     player = nil
+    guard let previous = previousSession else { return }
+    previousSession = nil
+    let session = AVAudioSession.sharedInstance()
+    try? session.setActive(false, options: .notifyOthersOnDeactivation)
+    try? session.setCategory(previous.0, mode: previous.1, options: previous.2)
+  }
+
+  func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
+    if self.player === player { stop() }
+  }
+
+  func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: Error?) {
+    if self.player === player { stop() }
   }
 
   func play(_ file: String?) -> Bool {
@@ -74,7 +89,18 @@ private final class AdhanPreview {
           let file = file, !file.contains("/"),
           let url = Bundle.main.url(forResource: file, withExtension: nil),
           let next = try? AVAudioPlayer(contentsOf: url) else { return false }
-    player = next
-    return next.play()
+    let session = AVAudioSession.sharedInstance()
+    previousSession = (session.category, session.mode, session.categoryOptions)
+    do {
+      try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+      try session.setActive(true)
+      player = next
+      next.delegate = self
+      if next.play() { return true }
+    } catch {
+      // Restore the original audio configuration on activation failure too.
+    }
+    stop()
+    return false
   }
 }

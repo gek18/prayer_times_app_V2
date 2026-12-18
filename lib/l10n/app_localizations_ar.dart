@@ -835,6 +835,28 @@ class AppLocalizationsAr extends AppLocalizations {
   String get qiblaRetry => 'إعادة المحاولة';
 
   @override
+  String get qiblaNorth => 'شمال';
+
+  @override
+  String get qiblaEast => 'شرق';
+
+  @override
+  String get qiblaSouth => 'جنوب';
+
+  @override
+  String get qiblaWest => 'غرب';
+
+  @override
+  String qiblaTurnRight(int degrees) {
+    return '$degrees° يمينًا';
+  }
+
+  @override
+  String qiblaTurnLeft(int degrees) {
+    return '$degrees° يسارًا';
+  }
+
+  @override
   String get qiblaAligned => 'تم الضبط بدقة — هذا هو اتجاه القبلة';
 
   @override

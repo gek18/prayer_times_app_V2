@@ -67,6 +67,7 @@ class SolarHomeScreen extends StatelessWidget {
                       : tokens.space5;
 
                   return SingleChildScrollView(
+                    physics: const ClampingScrollPhysics(),
                     padding: EdgeInsetsDirectional.fromSTEB(
                       horizontalPadding,
                       tokens.space4,
@@ -83,10 +84,8 @@ class SolarHomeScreen extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            if (bannerAdBuilder != null) ...[
+                            if (bannerAdBuilder != null)
                               Center(child: bannerAdBuilder!(context)),
-                              SizedBox(height: tokens.space4),
-                            ],
                             _HomeHeader(
                               city: displayedDay == null
                                   ? l10n.locationNotAvailable

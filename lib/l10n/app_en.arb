@@ -407,6 +407,26 @@
   "qiblaSensorFailure": "Compass data could not be received. Try again.",
   "qiblaLoading": "Preparing the compass",
   "qiblaRetry": "Try again",
+  "qiblaNorth": "N",
+  "qiblaEast": "E",
+  "qiblaSouth": "S",
+  "qiblaWest": "W",
+  "qiblaTurnRight": "{degrees}° right",
+  "@qiblaTurnRight": {
+    "placeholders": {
+      "degrees": {
+        "type": "int"
+      }
+    }
+  },
+  "qiblaTurnLeft": "{degrees}° left",
+  "@qiblaTurnLeft": {
+    "placeholders": {
+      "degrees": {
+        "type": "int"
+      }
+    }
+  },
   "qiblaAligned": "Aligned — this is the Qibla direction",
   "qiblaPointTowardArrow": "Turn toward the arrow to face the Qibla",
   "qiblaHoldSteady": "Hold the phone steady for a few seconds. Accuracy is excellent.",

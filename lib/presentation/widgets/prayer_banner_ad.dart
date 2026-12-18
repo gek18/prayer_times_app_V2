@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_mobile_ads/google_mobile_ads.dart';
 import 'package:prayer_times_app/core/config/ad_config.dart';
+import 'package:prayer_times_app/core/theme/salat_design_tokens.dart';
 import 'package:prayer_times_app/core/services/ads_consent_coordinator.dart';
 import 'package:prayer_times_app/core/services/foreground_ad_recovery.dart';
 
@@ -55,16 +56,11 @@ class AdaptivePrayerBanner extends StatelessWidget {
               ? constraints.maxWidth.floor()
               : AdSize.banner.width;
           if (width <= 0) return const SizedBox.shrink();
-          final android = Theme.of(context).platform == TargetPlatform.android;
-          final adaptiveWidth = android ? width : null;
           return PrayerBannerAd(
-            key: ValueKey((
-              adUnitId,
-              adaptiveWidth,
-              MediaQuery.maybeOrientationOf(context)
-            )),
+            key: ValueKey(
+                (adUnitId, width, MediaQuery.maybeOrientationOf(context))),
             adUnitId: adUnitId,
-            width: adaptiveWidth,
+            width: width,
           );
         },
       );
@@ -316,10 +312,13 @@ class _PrayerBannerAdState extends ConsumerState<PrayerBannerAd>
       return const SizedBox.shrink();
     }
 
-    return SizedBox(
-      width: _bannerAd!.size.width.toDouble(),
-      height: _bannerAd!.size.height.toDouble(),
-      child: AdWidget(ad: _bannerAd!),
+    return Padding(
+      padding: EdgeInsets.only(bottom: context.salatTokens.space4),
+      child: SizedBox(
+        width: _bannerAd!.size.width.toDouble(),
+        height: _bannerAd!.size.height.toDouble(),
+        child: AdWidget(ad: _bannerAd!),
+      ),
     );
   }
 }

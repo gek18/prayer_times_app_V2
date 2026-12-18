@@ -1,4 +1,5 @@
 import 'package:flutter/services.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -94,6 +95,21 @@ void main() {
     expect(loads, hasLength(2));
     await tester.pumpWidget(const SizedBox());
     expect(disposed, hasLength(2));
+  });
+
+  testWidgets('iOS uses available banner width after home margins',
+      (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      await tester.pumpWidget(banner(388));
+      await tester.pump();
+      expect(loads.single.width, 388);
+      // The plugin codec omits adaptive height on the native-bound channel.
+      expect(requested.size.height, 52);
+      await tester.pumpWidget(const SizedBox());
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
   });
 
   testWidgets('uses actual available width and replaces pending ad on resize',

@@ -184,7 +184,10 @@ void main() {
 
     const sizes = <Size>[
       Size(320, 568),
+      Size(360, 800),
       Size(390, 844),
+      Size(412, 915),
+      Size(428, 926),
       Size(430, 932),
       Size(600, 900),
       Size(744, 1133),
@@ -211,6 +214,22 @@ void main() {
     }
     viewModel.dispose();
     await tester.pump(const Duration(milliseconds: 1));
+  });
+
+  testWidgets('an empty banner reserves no gap and home scroll is clamped',
+      (tester) async {
+    final vm = _createViewModel();
+    await _waitForPrayerData(tester, vm);
+    await tester.pumpWidget(_homeTestApp(vm));
+    final top = tester.getTopLeft(find.text(vm.city)).dy;
+    await tester.pumpWidget(
+        _homeTestApp(vm, bannerAdBuilder: (_) => const SizedBox.shrink()));
+    expect(tester.getTopLeft(find.text(vm.city)).dy, top);
+    final scroll = tester.widget<SingleChildScrollView>(
+        find.byType(SingleChildScrollView).first);
+    expect(scroll.physics, isA<ClampingScrollPhysics>());
+    await tester.pumpWidget(const SizedBox.shrink());
+    vm.dispose();
   });
 
   testWidgets('banner construction and lifecycle follow the stable load gate',

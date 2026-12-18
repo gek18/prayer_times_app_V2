@@ -77,19 +77,17 @@ class _QiblaFinderState extends State<QiblaFinder>
   late TargetPlatform _platform;
   late final NativeDialogCoordinator _dialogCoordinator;
 
-  double _angle = 0;
-  double _smoothedAngle = 0;
-  final List<double> _window = [];
+  // Keep the dial and the Qibla bearing on independent circular paths.
+  double _needleFrom = 0, _needleTo = 0;
+  double _dialFrom = 0, _dialTo = 0;
+  static double _shortest(double degrees) => (degrees + 180) % 360 - 180;
+  double _interpolate(double start, double end) =>
+      start + (end - start) * _rotationCurve.value;
 
-  static const double _alpha = 0.15;
-  static const int _medianWindowSize = 7;
   static const double toleranceDeg = 3;
 
   late AnimationController _rotateCtrl;
   late CurvedAnimation _rotationCurve;
-  late Animation<double> _rotationAnim;
-  double _prevRad = 0;
-
   late AnimationController _pulseCtrl;
   late CurvedAnimation _pulseCurve;
   late Animation<double> _pulseScale;
@@ -107,7 +105,7 @@ class _QiblaFinderState extends State<QiblaFinder>
     _rotateCtrl = widget.rotationControllerBuilder?.call(this) ??
         AnimationController(
           vsync: this,
-          duration: const Duration(milliseconds: 250),
+          duration: const Duration(milliseconds: 160),
         );
     _rotationCurve = CurvedAnimation(
       parent: _rotateCtrl,
@@ -280,22 +278,9 @@ class _QiblaFinderState extends State<QiblaFinder>
     _subscription = (directionStream ?? FlutterQiblah.qiblahStream).listen(
       (q) {
         if (!_isCurrentInitialization(generation)) return;
-        double raw = (q.qiblah % 360 + 360) % 360;
-
-        if (raw.isNaN) return;
-
-        _smoothedAngle = _smoothedAngle == 0
-            ? raw
-            : _smoothedAngle + _alpha * (raw - _smoothedAngle);
-
-        _window.add(_smoothedAngle);
-        if (_window.length > _medianWindowSize) _window.removeAt(0);
-        final sorted = [..._window]..sort();
-        _angle = sorted[sorted.length ~/ 2];
-
-        _animateNeedle();
-
-        final aligned = _isAligned(_angle, toleranceDeg);
+        if (!q.qiblah.isFinite || !q.direction.isFinite) return;
+        _animateCompass(-q.qiblah, -q.direction);
+        final aligned = _shortest(_needleTo).abs() <= toleranceDeg;
         final alignmentChanged = aligned != _aligned;
         _aligned = aligned;
 
@@ -321,16 +306,23 @@ class _QiblaFinderState extends State<QiblaFinder>
     );
   }
 
-  void _animateNeedle() {
-    final targetRad = -_angle * pi / 180;
-
-    _rotationAnim = Tween<double>(
-      begin: _prevRad,
-      end: targetRad,
-    ).animate(_rotationCurve);
-
-    _rotateCtrl.forward(from: 0);
-    _prevRad = targetRad;
+  void _animateCompass(double needle, double dial) {
+    // Do not show an aligned reading while the arrow is still turning.
+    if (!_streamReady || _shortest(needle).abs() <= toleranceDeg || _aligned) {
+      _rotateCtrl.stop();
+      _needleFrom = _needleTo = _shortest(needle);
+      _dialFrom = _dialTo = _shortest(dial);
+      _rotateCtrl.value = 1;
+      return;
+    }
+    _needleFrom = _interpolate(_needleFrom, _needleTo);
+    _dialFrom = _interpolate(_dialFrom, _dialTo);
+    _needleTo = _needleFrom + _shortest(needle - _needleFrom);
+    _dialTo = _dialFrom + _shortest(dial - _dialFrom);
+    // Multiple sensor readings may arrive before the next display frame.
+    if (!_rotateCtrl.isAnimating || _rotateCtrl.value > 0) {
+      _rotateCtrl.forward(from: 0);
+    }
   }
 
   @override
@@ -556,41 +548,50 @@ class _QiblaFinderState extends State<QiblaFinder>
                   child: Center(
                     child: AnimatedBuilder(
                       animation: _rotateCtrl,
-                      builder: (_, child) => Transform.rotate(
-                        key: const ValueKey<String>('qibla-needle-rotation'),
-                        angle: _rotationAnim.value,
-                        alignment: Alignment.center,
-                        child: child,
-                      ),
-                      child: SizedBox.square(
-                        dimension: compassSize,
-                        child: Stack(
+                      builder: (_, child) {
+                        final dial =
+                            _interpolate(_dialFrom, _dialTo) * pi / 180;
+                        return Stack(
                           alignment: Alignment.center,
                           children: [
-                            CustomPaint(
-                              size: Size.square(compassSize),
-                              painter: _DialPainter(),
+                            Transform.rotate(
+                              key: const ValueKey('qibla-dial-rotation'),
+                              angle: dial,
+                              child: SizedBox.square(
+                                dimension: compassSize,
+                                child: CustomPaint(
+                                  painter: _DialPainter(),
+                                  child: Stack(children: [
+                                    for (final entry in [
+                                      (Alignment.topCenter, l10n.qiblaNorth),
+                                      (Alignment.centerRight, l10n.qiblaEast),
+                                      (Alignment.bottomCenter, l10n.qiblaSouth),
+                                      (Alignment.centerLeft, l10n.qiblaWest),
+                                    ])
+                                      Align(
+                                        alignment: entry.$1,
+                                        child: Transform.rotate(
+                                          angle: -dial,
+                                          child: Padding(
+                                            padding: const EdgeInsets.all(18),
+                                            child: Text(entry.$2,
+                                                style: GoogleFonts.tajawal(
+                                                  color: Colors.white70,
+                                                  fontSize: 13,
+                                                )),
+                                          ),
+                                        ),
+                                      ),
+                                  ]),
+                                ),
+                              ),
                             ),
-                            _DialLabel(
-                              alignment: Alignment.topCenter,
-                              label: 'شمال',
-                            ),
-                            _DialLabel(
-                              alignment: Alignment.centerRight,
-                              label: 'شرق',
-                            ),
-                            _DialLabel(
-                              alignment: Alignment.bottomCenter,
-                              label: 'جنوب',
-                            ),
-                            _DialLabel(
-                              alignment: Alignment.centerLeft,
-                              label: 'غرب',
-                            ),
-                            Icon(
-                              Icons.navigation_rounded,
-                              size: compassSize * 0.45,
-                              color: Colors.tealAccent,
+                            Transform.rotate(
+                              key: const ValueKey('qibla-needle-rotation'),
+                              angle: _interpolate(_needleFrom, _needleTo) *
+                                  pi /
+                                  180,
+                              child: child,
                             ),
                             if (aligned)
                               AnimatedBuilder(
@@ -629,12 +630,36 @@ class _QiblaFinderState extends State<QiblaFinder>
                                 ),
                               ),
                           ],
-                        ),
-                      ),
+                        );
+                      },
+                      child: Icon(Icons.navigation_rounded,
+                          size: compassSize * 0.45, color: Colors.tealAccent),
                     ),
                   ),
                 ),
-                SizedBox(height: tokens.space5),
+                SizedBox(height: tokens.space4),
+                AnimatedBuilder(
+                  animation: _rotateCtrl,
+                  builder: (_, __) {
+                    final delta =
+                        _shortest(_interpolate(_needleFrom, _needleTo));
+                    final degrees = aligned ? 0 : delta.abs().round();
+                    return Text(
+                      degrees == 0
+                          ? '0°'
+                          : delta > 0
+                              ? l10n.qiblaTurnRight(degrees)
+                              : l10n.qiblaTurnLeft(degrees),
+                      key: const ValueKey('qibla-degrees'),
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.tajawal(
+                          fontSize: 24,
+                          fontWeight: FontWeight.bold,
+                          color: tokens.palette.accentText),
+                    );
+                  },
+                ),
+                SizedBox(height: tokens.space2),
                 Text(
                   aligned ? l10n.qiblaAligned : l10n.qiblaPointTowardArrow,
                   style: GoogleFonts.tajawal(
@@ -649,7 +674,9 @@ class _QiblaFinderState extends State<QiblaFinder>
                   aligned ? l10n.qiblaHoldSteady : l10n.qiblaCalibrate,
                   style: GoogleFonts.tajawal(
                     color: aligned
-                        ? const Color(0xFF69F0AE)
+                        ? (Theme.of(context).brightness == Brightness.dark
+                            ? const Color(0xFF69F0AE)
+                            : const Color(0xFF006B4F))
                         : tokens.palette.textSecondary,
                     fontSize: 13,
                   ),
@@ -661,11 +688,6 @@ class _QiblaFinderState extends State<QiblaFinder>
         ),
       ),
     );
-  }
-
-  bool _isAligned(double deg, double tolerance) {
-    final d = (deg % 360 + 360) % 360;
-    return d <= tolerance || (360 - d) <= tolerance;
   }
 }
 
@@ -706,26 +728,4 @@ class _DialPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_) => false;
-}
-
-class _DialLabel extends StatelessWidget {
-  const _DialLabel({required this.alignment, required this.label});
-
-  final Alignment alignment;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) => Align(
-        alignment: alignment,
-        child: Padding(
-          padding: const EdgeInsets.all(8),
-          child: Text(
-            label,
-            style: GoogleFonts.tajawal(
-              color: Colors.white70,
-              fontSize: 13,
-            ),
-          ),
-        ),
-      );
 }

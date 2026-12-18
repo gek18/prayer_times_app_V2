@@ -60,6 +60,7 @@ Widget _app(QiblaFinder page,
     RepaintBoundary(
       key: const ValueKey<String>('qibla-capture-root'),
       child: MaterialApp(
+        debugShowCheckedModeBanner: false,
         locale: locale,
         supportedLocales: const [Locale('ar'), Locale('en')],
         localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -180,6 +181,7 @@ void main() {
       expect(hapticCalls.length - hapticsBeforeEntry, 1,
           reason: 'entering alignment triggers one medium impact');
       expect(find.text(l10n.qiblaAligned), findsOneWidget);
+      expect(find.text('0°'), findsOneWidget);
       expect(find.text(l10n.qiblaHoldSteady), findsOneWidget);
       expect(find.byKey(const ValueKey<String>('qibla-alignment-pulse')),
           findsOneWidget);
@@ -214,6 +216,59 @@ void main() {
     }
     tester.view.resetPhysicalSize();
     tester.view.resetDevicePixelRatio();
+  });
+
+  testWidgets('south Qibla stays opposite north and wraps across zero',
+      (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final probe = _StreamProbe();
+    await tester.pumpWidget(_app(QiblaFinder(
+      requestLocationPermission: () async => true,
+      sensorSupported: true,
+      directionStream: probe.controller.stream,
+    )));
+    await _pumpFrames(tester);
+    Future<void> face(double heading) async {
+      probe.controller.add(QiblahDirection(heading + 180, heading, 180));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+
+    double angle(String key) {
+      final matrix =
+          tester.widget<Transform>(find.byKey(ValueKey(key))).transform;
+      return math.atan2(matrix.entry(1, 0), matrix.entry(0, 0)) * 180 / math.pi;
+    }
+
+    final l10n = AppLocalizations.of(tester.element(find.byType(QiblaFinder)));
+    await face(135);
+    expect(angle('qibla-dial-rotation'), closeTo(-135, 0.01));
+    expect(angle('qibla-needle-rotation'), closeTo(45, 0.01));
+    expect(find.text(l10n.qiblaTurnRight(45)), findsOneWidget);
+    if (screenshotDirectory != null) {
+      await tester.runAsync(
+          () => Directory(screenshotDirectory).create(recursive: true));
+      await _capture(tester, screenshotDirectory, 'south-turn.png');
+    }
+    await face(225);
+    expect(find.text(l10n.qiblaTurnLeft(45)), findsOneWidget);
+    await face(179);
+    probe.controller.add(const QiblahDirection(361, 181, 180));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(angle('qibla-needle-rotation').abs(), lessThanOrEqualTo(1.01));
+    expect(angle('qibla-dial-rotation').abs(), greaterThan(178));
+    await face(180);
+    expect(find.text('0°'), findsOneWidget);
+    expect(find.text(l10n.qiblaAligned), findsOneWidget);
+    if (screenshotDirectory != null) {
+      await _capture(tester, screenshotDirectory, 'south-aligned.png');
+    }
+    await tester.pumpWidget(const SizedBox.shrink());
+    await probe.controller.close();
   });
 
   testWidgets(
