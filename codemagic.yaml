@@ -399,9 +399,9 @@ workflows:
     max_build_duration: 120
     instance_type: mac_mini_m2
     # App Store Connect integration configured in Codemagic.
-    integrations:
+    integrations: &ios111_integrations
       app_store_connect: codemagic-prayer-ios
-    environment:
+    environment: &ios111_environment
       ios_signing:
         distribution_type: app_store
         bundle_identifier: com.wisam.salatTime
@@ -409,7 +409,7 @@ workflows:
       xcode: 26.4
       cocoapods: 1.16.2
     # No triggering events: Codemagic allows this workflow to be started manually only.
-    scripts:
+    scripts: &ios111_scripts
       - name: Verify pinned tools and app version
         script: |
           set -euo pipefail
@@ -512,12 +512,26 @@ workflows:
           privacy_manifest="$app/geocoding_darwin_privacy.bundle/PrivacyInfo.xcprivacy"
           test -s "$privacy_manifest"
           plutil -lint "$privacy_manifest"
-    artifacts:
+    artifacts: &ios111_artifacts
       - build/ios/ipa/*.ipa
       - build/symbols/ios-1.1.1-8/*.symbols
       - build/ios/archive/*.xcarchive/dSYMs/**
       - build/codemagic-logs/*.log
       - /tmp/xcodebuild_logs/*.log
+  ios_111_upload_8:
+    name: iOS 1.1.1 (8) App Store Connect upload only (manual, no review)
+    max_build_duration: 120
+    instance_type: mac_mini_m2
+    integrations: *ios111_integrations
+    environment: *ios111_environment
+    scripts: *ios111_scripts
+    artifacts: *ios111_artifacts
+    publishing:
+      app_store_connect:
+        auth: integration
+        submit_to_testflight: false
+        submit_to_app_store: false
+
   ios_testflight_upload:
     name: iOS TestFlight upload (manual, no automatic submission)
     max_build_duration: 120
